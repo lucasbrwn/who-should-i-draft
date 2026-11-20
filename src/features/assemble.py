@@ -83,6 +83,7 @@ def build_all(pw: pl.DataFrame, schedules: pl.DataFrame, pbp: pl.DataFrame) -> p
     # red-zone / Vegas-TD features (src/features/redzone.py) tied in their A/B on 2026-11-17 -> not used
     # QB designed-run / scramble features (src/features/qb_rush.py) tied in their A/B on 2026-11-18 -> not used
     # QB red-zone passing features (src/features/qb_redzone.py) tied (leaned better) on 2026-11-18 -> not used
+    # injury-trend features (src/features/injury_trend.py) tied in their A/B on 2026-11-19 -> not used
     return assemble(pw, [usage, team, matchup, vacated, preseason, age, routes, offseason, decay, depth])
 
 
