@@ -57,6 +57,7 @@ def team_games(schedules: pl.DataFrame) -> pl.DataFrame:
     )
     games = pl.concat([home, away])
     is_dome = pl.col("roof").is_in(DOME_ROOFS)
+    games = add_open_meteo(games, is_dome)
     return games.with_columns(
         game_total=pl.col("total_line"),
         implied_total=(pl.col("total_line") + pl.col("team_spread")) / 2,
@@ -66,6 +67,25 @@ def team_games(schedules: pl.DataFrame) -> pl.DataFrame:
         temp=pl.when(is_dome).then(DOME_TEMP).otherwise(pl.col("temp").cast(pl.Float64)),
         wind=pl.when(is_dome).then(DOME_WIND).otherwise(pl.col("wind").cast(pl.Float64)),
     ).drop("total_line", "roof")
+
+
+WEATHER_PATH = Path("data/raw/weather/open_meteo_games.parquet")
+WX_FEATURES = ["wx_temp", "wx_wind", "wx_precip"]
+
+
+def add_open_meteo(games: pl.DataFrame, is_dome: pl.Expr) -> pl.DataFrame:
+    """wx_temp / wx_wind / wx_precip from Open-Meteo at kickoff (src/ingest/weather.py, SCRUM-44): complete for
+    past games and forecast for upcoming ones, unlike nflverse temp/wind. Domes / closed roofs get fixed indoor
+    values. Without the weather file the columns are null (the model treats them as missing)."""
+    if WEATHER_PATH.exists():
+        wx = pl.read_parquet(WEATHER_PATH).select("game_id", wx_temp="om_temp", wx_wind="om_wind", wx_precip="om_precip")
+        games = games.join(wx, on="game_id", how="left")
+    else:
+        games = games.with_columns([pl.lit(None, pl.Float64).alias(c) for c in WX_FEATURES])
+    return games.with_columns(
+        wx_temp=pl.when(is_dome).then(DOME_TEMP).otherwise(pl.col("wx_temp")),
+        wx_wind=pl.when(is_dome).then(DOME_WIND).otherwise(pl.col("wx_wind")),
+        wx_precip=pl.when(is_dome).then(0.0).otherwise(pl.col("wx_precip")))
 
 
 def team_plays(pbp: pl.DataFrame) -> pl.DataFrame:
