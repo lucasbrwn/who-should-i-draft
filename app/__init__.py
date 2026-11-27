@@ -1,6 +1,6 @@
 """Front Office web app (local only).
 
-Run:  flask --app app run --debug     then open http://127.0.0.1:5000
+Run:  flask --app app run --debug --port 5050     then open http://127.0.0.1:5050
 """
 
 from dataclasses import fields

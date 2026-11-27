@@ -43,7 +43,7 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 .\scripts\run_app.ps1
 ```
 
-Open **http://127.0.0.1:5000** in your browser. Press **Ctrl+C** in PowerShell to stop it.
+Open **http://127.0.0.1:5050** in your browser. Press **Ctrl+C** in PowerShell to stop it.
 
 **3. Other commands** (optional). The first line turns the environment on for this window (the prompt then starts with `(whoshouldidraft)`); then: this week's projections, a data refresh, and all tests.
 
@@ -79,7 +79,7 @@ If `python3` isn't found, install Python from https://www.python.org/downloads/ 
 ./scripts/run_app.sh
 ```
 
-Open **http://127.0.0.1:5000** in your browser. Press **Control+C** in Terminal to stop it.
+Open **http://127.0.0.1:5050** in your browser. Press **Control+C** in Terminal to stop it. (Port 5050, not Flask's usual 5000: on macOS, AirPlay Receiver uses 5000 and answers "403 Access denied".)
 
 **3. Other commands** (optional). The first line turns the environment on for this window (the prompt then starts with `(whoshouldidraft)`); then: this week's projections, a data refresh, and all tests.
 
