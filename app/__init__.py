@@ -127,16 +127,9 @@ def create_app(leagues_dir: Path = LEAGUES_DIR, lines_provider=upcoming_lines,
     @app.get("/rankings")
     def rankings():
         config, choice, errors = weekly_league(request.args.get("league"), request.args, leagues_dir)
-        view = "projections" if request.args.get("view") == "projections" else "leaders"
-        common = dict(config=config, choice=choice, errors=errors, view=view, leagues=list_leagues(leagues_dir),
+        common = dict(config=config, choice=choice, errors=errors, leagues=list_leagues(leagues_dir),
                       presets=PRESETS, season=BOARD_SEASON, superflex=config.roster.SUPERFLEX > 0)
         board, _ = board_for(config)
-        if view == "projections":
-            rows = (board.sort("points", descending=True)
-                    .with_columns(pos_rank=pl.col("points").rank("ordinal", descending=True).over("position").cast(pl.Int64),
-                                  adp_pos=pl.col("adp").rank("ordinal").over("position").cast(pl.Int64))
-                    .to_dicts())
-            return render_template("rankings_projections.html", rows=rows, **common)
         run = latest_run(predictions_dir, need="season_stats.csv")
         if run is None:
             return render_template("rankings_leaders.html", rows=[], week=None, **common)
