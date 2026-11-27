@@ -1,0 +1,22 @@
+<div class="tabs" role="tablist">
+  <a role="tab" class="tab{% if view == 'leaders' %} on{% endif %}" href="{{ url_for('rankings', league=choice) }}">Season leaders</a>
+  <a role="tab" class="tab{% if view == 'projections' %} on{% endif %}" href="{{ url_for('rankings', league=choice, view='projections') }}">Preseason projections</a>
+</div>
+<div class="settings-bar">
+  <form method="get" action="{{ url_for('rankings') }}" class="league-pick">
+    <input type="hidden" name="view" value="{{ view }}">
+    <label class="field">
+      <span class="label">Scoring for</span>
+      <select name="league" onchange="this.form.submit()">
+        {% if leagues %}<optgroup label="Your leagues">
+          {% for slug, l in leagues.items() %}<option value="{{ slug }}" {% if choice == slug %}selected{% endif %}>{{ l.league.name }}</option>{% endfor %}
+        </optgroup>{% endif %}
+        <optgroup label="Presets">
+          {% for key, p in presets.items() %}<option value="preset:{{ key }}" {% if choice == 'preset:' ~ key %}selected{% endif %}>{{ p.league.name }}</option>{% endfor %}
+        </optgroup>
+      </select>
+    </label>
+    <noscript><button class="button" type="submit">Apply</button></noscript>
+  </form>
+  <p class="muted small summary">{{ config.summary() }}</p>
+</div>

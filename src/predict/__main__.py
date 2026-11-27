@@ -8,6 +8,7 @@ Saves to predictions/<season>_wk<week>_<UTC timestamp>/:
     all_players.csv    every active QB/RB/WR/TE
     stats.csv          the model's projected stats per player IF he plays (s_<stat>), so the web app
                        can apply any league's scoring (SCRUM-62..: weekly page)
+    season_stats.csv   every game played this season before this week (Rankings page: season leaders)
     games.csv          this week's games + Vegas spread/total (game predictions: SCRUM-75)
     espn.csv           ESPN's projections, fetched at the same moment (src/predict/benchmarks.py)
     fantasypros.csv    FantasyPros weekly expert rankings, same moment
@@ -25,6 +26,7 @@ import polars as pl
 
 from src.models import expert_blend
 from src.predict import benchmarks
+from src.predict import season_stats
 from src.predict.week import STAT_PREFIX, demo_table, project_week
 
 OUT_DIR = Path("predictions")
@@ -73,6 +75,7 @@ def main() -> None:
     preds.select("player_id", *stat_cols).write_csv(out / "stats.csv")  # per-stat, IF he plays
     preds = preds.drop(stat_cols)
     preds.write_csv(out / "all_players.csv")
+    season_stats.games(args.season, args.week).write_csv(out / "season_stats.csv")  # Rankings page: season leaders
     games.write_csv(out / "games.csv")
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
     (out / "meta.txt").write_text(

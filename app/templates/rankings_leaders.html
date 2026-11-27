@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}Season leaders · Front Office{% endblock %}
+{% block content %}
+<h1 class="section-title">{{ season }} season leaders{% if week %} <span class="muted small">through Week {{ week }}</span>{% endif %}</h1>
+{% include "_rank_head.html" %}
+
+{% if not rows %}
+<div class="notice">No season stats saved yet. Run <code>python -m src.predict --season {{ season }} --week N</code> first.</div>
+{% else %}
+<div class="filters" role="group" aria-label="Position">
+  {% for pos in ["ALL", "QB", "RB", "WR", "TE", "FLEX"] %}
+  <button type="button" class="chip pos{% if pos == 'ALL' %} on{% endif %}" data-pos="{{ pos }}">{{ pos }}</button>
+  {% endfor %}
+  {% if superflex %}<button type="button" class="chip pos" data-pos="SUPERFLEX">SUPERFLEX</button>{% endif %}
+  <input type="search" id="search" placeholder="Search players" aria-label="Search players">
+</div>
+
+<div class="table-wrap">
+<table class="proj leaders" id="leaders">
+  <thead><tr>
+    <th>#</th><th>Player</th>
+    <th class="num sort" data-key="points" aria-sort="descending">FPTS ▾</th>
+    <th class="num sort" data-key="ppg">FPTS/G</th>
+    <th>Team</th>
+    <th class="num sort" data-key="games">Played</th>
+    <th class="num sort" data-key="snap">Snap %</th>
+    <th class="num sort" data-key="best">Best game</th>
+    <th title="Where our 2026 preseason projections ranked him at his position">Our preseason rank</th>
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr data-pos="{{ r.position }}" data-name="{{ r.name|lower }}" data-points="{{ r.points }}" data-ppg="{{ r.ppg }}"
+        data-games="{{ r.games }}" data-snap="{{ r.snap_pct or 0 }}" data-best="{{ r.best }}">
+      <td class="rank"></td>
+      <td class="who">
+        {% if r.headshot %}<img class="headshot" src="{{ r.headshot }}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">{% else %}<span class="headshot"></span>{% endif %}
+        <span class="player">{{ r.name }}</span>
+        <span class="pos-tag pos-{{ r.position }}">{{ r.position }} {{ r.pos_rank }}</span>
+      </td>
+      <td class="num strong cell-good">{{ "%.1f"|format(r.points) }}</td>
+      <td class="num">{{ "%.1f"|format(r.ppg) }} <span class="muted small">({{ r.position }}{{ r.ppg_pos_rank }})</span></td>
+      <td>{{ r.team }}</td>
+      <td class="num">{{ r.games }}</td>
+      <td class="num">{{ "%.0f"|format(r.snap_pct * 100) if r.snap_pct is not none else "–" }}</td>
+      <td class="num">{{ "%.1f"|format(r.best) }}</td>
+      <td>{% if r.pre_rank %}
+        {% set gap = r.pre_rank - r.pos_rank %}
+        {{ r.position }}{{ r.pre_rank }}
+        {% if gap >= 10 %}<span class="tag up" title="He's finishing {{ gap }} spots better than we projected">▲ {{ gap }} better</span>
+        {% elif gap <= -10 %}<span class="tag down" title="He's finishing {{ -gap }} spots worse than we projected">▼ {{ -gap }} worse</span>
+        {% elif gap|abs <= 3 %}<span class="tag">on target</span>{% endif %}
+      {% else %}<span class="muted small">not ranked</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<p class="muted small method">
+  Actual fantasy points this season in this league's scoring, every QB / RB / WR / TE who has played. Played = games with an
+  offensive snap or a stat. Snap % = average share of his team's offensive snaps. Tiers are by finish: in the All view S = top 6,
+  A = 7–24, B = 25–60, C = 61–120, D = the rest; position views use position-sized tiers. "Our preseason rank" is where our
+  {{ season }} preseason projections had him at his position: ▲ better / ▼ worse mark players finishing 10+ spots away from that.
+  Click FPTS, FPTS/G, Played, Snap % or Best game to sort. Stats: nflverse.
+</p>
+{% endif %}
+
+<script>
+  const tbody = document.querySelector("#leaders tbody");
+  if (tbody) {
+    const groups = { ALL: null, FLEX: ["RB", "WR", "TE"], SUPERFLEX: ["QB", "RB", "WR", "TE"] };
+    // tier cut-offs (last rank in each tier) by view
+    const bands = { ALL: [6, 24, 60, 120], FLEX: [6, 24, 60, 120], SUPERFLEX: [6, 24, 60, 120],
+                    QB: [3, 8, 16, 24], TE: [3, 8, 16, 24], RB: [3, 12, 24, 40], WR: [3, 12, 30, 50] };
+    const names = ["S", "A", "B", "C", "D"];
+    const rows = [...tbody.querySelectorAll("tr")];
+    const search = document.getElementById("search");
+    let current = "ALL", sortKey = "points";
+    function tierRow(t) {
+      const tr = document.createElement("tr");
+      tr.className = "tier-row";
+      tr.innerHTML = `<td colspan="9"><span class="tier-chip tier-${names[t]}">${names[t]}</span><span class="tier-word">Tier</span></td>`;
+      return tr;
+    }
+    function render() {
+      tbody.querySelectorAll(".tier-row").forEach(r => r.remove());
+      const allowed = groups[current] === undefined ? [current] : groups[current];
+      const q = search.value.trim().toLowerCase();
+      rows.sort((a, b) => +b.dataset[sortKey] - +a.dataset[sortKey] || +b.dataset.points - +a.dataset.points);
+      let n = 0, tier = -1;
+      const showTiers = sortKey === "points" && !q;
+      for (const tr of rows) {
+        const visible = (!allowed || allowed.includes(tr.dataset.pos)) && (!q || tr.dataset.name.includes(q));
+        tr.hidden = !visible;
+        if (visible) {
+          n++;
+          if (showTiers) {
+            const t = Math.min(bands[current].findIndex(c => n <= c) === -1 ? 4 : bands[current].findIndex(c => n <= c), 4);
+            if (t !== tier) { tbody.appendChild(tierRow(t)); tier = t; }
+          }
+          tr.querySelector(".rank").textContent = n;
+        }
+        tbody.appendChild(tr);
+      }
+    }
+    document.querySelectorAll(".chip.pos").forEach(b => b.addEventListener("click", () => {
+      document.querySelectorAll(".chip.pos").forEach(x => x.classList.toggle("on", x === b));
+      current = b.dataset.pos; render();
+    }));
+    document.querySelectorAll("th.sort").forEach(th => th.addEventListener("click", () => {
+      sortKey = th.dataset.key;
+      document.querySelectorAll("th.sort").forEach(x => {
+        x.textContent = x.textContent.replace(" ▾", "");
+        x.removeAttribute("aria-sort");
+      });
+      th.textContent += " ▾"; th.setAttribute("aria-sort", "descending");
+      render();
+    }));
+    search.addEventListener("input", render);
+    render();
+  }
+</script>
+{% endblock %}

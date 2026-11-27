@@ -40,10 +40,10 @@ def kickoffs(run: Path) -> pl.DataFrame:
     return pl.DataFrame(rows, schema=["game_id", "kickoff", "kickoff_label"], orient="row")
 
 
-def latest_run(root: Path = PREDICTIONS) -> Path | None:
-    """Newest saved run that has everything the page needs (blend + per-stat projections)."""
-    runs = [d for d in root.glob("*_wk*_*")
-            if all((d / f).exists() for f in ("blend.csv", "all_players.csv", "stats.csv"))]
+def latest_run(root: Path = PREDICTIONS, need: str | None = None) -> Path | None:
+    """Newest saved run that has everything the page needs (blend + per-stat projections, or the file `need`)."""
+    files = (need,) if need else ("blend.csv", "all_players.csv", "stats.csv")
+    runs = [d for d in root.glob("*_wk*_*") if all((d / f).exists() for f in files)]
     return max(runs, key=lambda d: d.name.split("_")[-1], default=None)
 
 

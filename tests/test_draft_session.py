@@ -133,9 +133,10 @@ def test_kicker_pick_and_bad_player(client):
 
 def test_rankings_page_orders_by_points_with_position_tags(client):
     import polars as pl
-    page = client.get("/rankings?league=preset:standard-ppr").get_data(as_text=True)
+    page = client.get("/rankings?league=preset:standard-ppr&view=projections").get_data(as_text=True)
     tags = re.findall(r'class="pos-tag pos-(\w+)">(\w+)</span>', page)
     pts = [float(x) for x in re.findall(r'<td class="num strong">([\d.]+)</td>', page)]
+    assert len(tags) > 100 and len(pts) == len(tags)               # the page really lists the board
     assert pts == sorted(pts, reverse=True)                       # most projected points first
     first = {}
     for pos, tag in tags:
@@ -143,3 +144,11 @@ def test_rankings_page_orders_by_points_with_position_tags(client):
     assert first == {p: f"{p}1" for p in first}                   # first of each position is XX1
     wr = [int(t[2:]) for p, t in tags if p == "WR"]
     assert wr == list(range(1, len(wr) + 1))                      # WR1, WR2, ... in order
+
+
+def test_season_leaders_page(client):
+    page = client.get("/rankings?league=preset:standard-ppr").get_data(as_text=True)
+    assert "season leaders" in page
+    pts = [float(x) for x in re.findall(r'<td class="num strong cell-good">([\d.]+)</td>', page)]
+    assert len(pts) > 100 and pts == sorted(pts, reverse=True)
+    assert re.search(r'class="pos-tag pos-RB">RB 1</span>', page)

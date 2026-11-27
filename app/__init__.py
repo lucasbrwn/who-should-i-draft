@@ -13,6 +13,7 @@ from app.draft_routes import bp as draft_bp
 from app.lines import upcoming_lines
 from src.draft.engine import DRAFTS_DIR
 from src.draft.session import BOARD_SEASON, board_for
+from src.predict.season_stats import leaders, through_week
 from src.predict.league_view import PREDICTIONS, best_lineup, latest_run, league_projections, run_label
 from src.scoring.config import (
     LEAGUES_DIR, PLANNED_TYPES, PRESETS, SUPPORTED_TYPES, League, LeagueConfig, Roster, Scoring,
@@ -126,15 +127,25 @@ def create_app(leagues_dir: Path = LEAGUES_DIR, lines_provider=upcoming_lines,
     @app.get("/rankings")
     def rankings():
         config, choice, errors = weekly_league(request.args.get("league"), request.args, leagues_dir)
+        view = "projections" if request.args.get("view") == "projections" else "leaders"
+        common = dict(config=config, choice=choice, errors=errors, view=view, leagues=list_leagues(leagues_dir),
+                      presets=PRESETS, season=BOARD_SEASON, superflex=config.roster.SUPERFLEX > 0)
         board, _ = board_for(config)
-        rows = (board.sort("points", descending=True)
-                .with_columns(overall=pl.int_range(1, pl.len() + 1),
-                              pos_rank=pl.col("points").rank("ordinal", descending=True).over("position").cast(pl.Int64),
-                              adp_pos=pl.col("adp").rank("ordinal").over("position").cast(pl.Int64))
-                .to_dicts())
-        return render_template("rankings.html", config=config, choice=choice, errors=errors, rows=rows,
-                               leagues=list_leagues(leagues_dir), presets=PRESETS, season=BOARD_SEASON,
-                               superflex=config.roster.SUPERFLEX > 0)
+        if view == "projections":
+            rows = (board.sort("points", descending=True)
+                    .with_columns(pos_rank=pl.col("points").rank("ordinal", descending=True).over("position").cast(pl.Int64),
+                                  adp_pos=pl.col("adp").rank("ordinal").over("position").cast(pl.Int64))
+                    .to_dicts())
+            return render_template("rankings_projections.html", rows=rows, **common)
+        run = latest_run(predictions_dir, need="season_stats.csv")
+        if run is None:
+            return render_template("rankings_leaders.html", rows=[], week=None, **common)
+        # our preseason call for each player, to grade it: his position rank by projected points
+        pre = dict(board.with_columns(r=pl.col("points").rank("ordinal", descending=True).over("position").cast(pl.Int64))
+                   .select("player_id", "r").rows())
+        rows = leaders(run / "season_stats.csv", config.scoring).with_columns(
+            pre_rank=pl.col("player_id").replace_strict(pre, default=None, return_dtype=pl.Int64)).to_dicts()
+        return render_template("rankings_leaders.html", rows=rows, week=through_week(run / "season_stats.csv"), **common)
 
     @app.get("/lineup")
     def lineup():

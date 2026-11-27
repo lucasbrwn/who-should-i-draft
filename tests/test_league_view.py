@@ -133,3 +133,19 @@ def test_no_close_call_once_a_game_kicked_off():
 def test_lineup_page_shows_my_starters(client):
     page = client.get("/lineup?league=preset:standard-ppr&p=qb&p=wr").get_data(as_text=True)
     assert "who should I start?" in page and "Q B" in page and "W R" in page
+
+
+def test_season_leaders_scores_games_with_league_rules(tmp_path):
+    import polars as pl
+    from src.predict.season_stats import STAT_COLS, leaders
+    zero = {c: [0.0] * 3 for c in STAT_COLS}
+    zero.update(receptions=[5.0, 0.0, 2.0], receiving_yards=[50.0, 0.0, 30.0], passing_yards=[0.0, 300.0, 0.0])
+    pl.DataFrame({"player_id": ["w", "q", "w"], "player_display_name": ["W", "Q", "W"], "position": ["WR", "QB", "WR"],
+                  "week": [1, 1, 2], "team": ["A", "B", "A"], "offense_pct": [0.8, 1.0, 0.6],
+                  "headshot_url": [None, None, None], **zero}).write_csv(tmp_path / "s.csv")
+    ppr = {r["player_id"]: r for r in leaders(tmp_path / "s.csv", PPR).to_dicts()}
+    assert ppr["w"]["points"] == pytest.approx(7 + 8) and ppr["w"]["games"] == 2 and ppr["w"]["ppg"] == pytest.approx(7.5)
+    assert ppr["q"]["points"] == pytest.approx(12) and ppr["w"]["overall"] == 1
+    tenth = {r["player_id"]: r for r in leaders(tmp_path / "s.csv", Scoring(passing_yards=0.1)).to_dicts()}
+    assert tenth["q"]["points"] == pytest.approx(30) and tenth["q"]["overall"] == 1   # league rules reorder
+    assert tenth["q"]["pos_rank"] == 1 and tenth["w"]["pos_rank"] == 1
