@@ -451,6 +451,15 @@ table.proj form { margin: 0; }
 .close-note { font-size: 0.8rem; color: #7a5600; margin-top: 3px; }
 @media (max-width: 900px) { .lineup-grid { grid-template-columns: 1fr; } }
 
+/* ---------- Rankings ---------- */
+.pos-tag { display: inline-block; min-width: 3.4em; text-align: center; font-weight: 700; font-size: 0.8rem; padding: 2px 8px; border-radius: 4px; color: #fff; }
+.pos-QB { background: #b8452f; }
+.pos-RB { background: #1f8a45; }
+.pos-WR { background: #2563a8; }
+.pos-TE { background: #9a6a12; }
+.tag.up { background: var(--accent-soft); color: var(--accent); }
+.tag.down { background: var(--error-bg); color: #9b2c2c; }
+
 /* ---------- Footer ---------- */
 .footer { background: var(--ink); color: var(--on-ink-muted); border-top: 3px solid var(--accent); font-size: 0.85rem; }
 .footer-inner {

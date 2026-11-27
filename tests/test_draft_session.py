@@ -129,3 +129,17 @@ def test_kicker_pick_and_bad_player(client):
     assert "Tucker" in page and re.search(r"Round 1 · Pick 2", page)
     client.post(room + "/pick", data={"player_id": "nobody"})
     assert "isn&#39;t on the board" in client.get(room).get_data(as_text=True)
+
+
+def test_rankings_page_orders_by_points_with_position_tags(client):
+    import polars as pl
+    page = client.get("/rankings?league=preset:standard-ppr").get_data(as_text=True)
+    tags = re.findall(r'class="pos-tag pos-(\w+)">(\w+)</span>', page)
+    pts = [float(x) for x in re.findall(r'<td class="num strong">([\d.]+)</td>', page)]
+    assert pts == sorted(pts, reverse=True)                       # most projected points first
+    first = {}
+    for pos, tag in tags:
+        first.setdefault(pos, tag)
+    assert first == {p: f"{p}1" for p in first}                   # first of each position is XX1
+    wr = [int(t[2:]) for p, t in tags if p == "WR"]
+    assert wr == list(range(1, len(wr) + 1))                      # WR1, WR2, ... in order

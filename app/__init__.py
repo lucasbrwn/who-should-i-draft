@@ -6,11 +6,13 @@ Run:  flask --app app run --debug --port 5050     then open http://127.0.0.1:505
 from dataclasses import fields
 from pathlib import Path
 
+import polars as pl
 from flask import Flask, abort, flash, redirect, render_template, request, url_for
 
 from app.draft_routes import bp as draft_bp
 from app.lines import upcoming_lines
 from src.draft.engine import DRAFTS_DIR
+from src.draft.session import BOARD_SEASON, board_for
 from src.predict.league_view import PREDICTIONS, best_lineup, latest_run, league_projections, run_label
 from src.scoring.config import (
     LEAGUES_DIR, PLANNED_TYPES, PRESETS, SUPPORTED_TYPES, League, LeagueConfig, Roster, Scoring,
@@ -120,6 +122,19 @@ def create_app(leagues_dir: Path = LEAGUES_DIR, lines_provider=upcoming_lines,
             "weekly.html", config=config, choice=choice, errors=errors, rows=rows,
             run=run_label(run) if run else None, leagues=list_leagues(leagues_dir), presets=PRESETS,
             sections=form_sections(config), superflex=config.roster.SUPERFLEX > 0)
+
+    @app.get("/rankings")
+    def rankings():
+        config, choice, errors = weekly_league(request.args.get("league"), request.args, leagues_dir)
+        board, _ = board_for(config)
+        rows = (board.sort("points", descending=True)
+                .with_columns(overall=pl.int_range(1, pl.len() + 1),
+                              pos_rank=pl.col("points").rank("ordinal", descending=True).over("position").cast(pl.Int64),
+                              adp_pos=pl.col("adp").rank("ordinal").over("position").cast(pl.Int64))
+                .to_dicts())
+        return render_template("rankings.html", config=config, choice=choice, errors=errors, rows=rows,
+                               leagues=list_leagues(leagues_dir), presets=PRESETS, season=BOARD_SEASON,
+                               superflex=config.roster.SUPERFLEX > 0)
 
     @app.get("/lineup")
     def lineup():
