@@ -420,7 +420,7 @@ table.proj tr.rec-top .player::after { content: " ★"; color: var(--accent); }
 table.proj tr.rec-alt .player::after { content: " ☆"; color: var(--accent); }
 table.proj form { margin: 0; }
 .small-btn { padding: 3px 12px; font-size: 0.78rem; }
-.side { display: grid; gap: 14px; position: sticky; top: 12px; }
+.side { display: grid; gap: 14px; }
 .panel { background: var(--surface); border: 1px solid var(--border); border-top: 4px solid var(--accent); border-radius: var(--radius); padding: 12px 14px; }
 .panel-title { font-family: var(--display); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; font-size: 1rem; margin: 0 0 8px; }
 .panel-title .muted { font-family: var(--body); text-transform: none; letter-spacing: 0; font-weight: 500; }
@@ -430,9 +430,26 @@ table.proj form { margin: 0; }
 .lineup tr.bench .slot { color: var(--muted); }
 .lineup tr.empty td { color: var(--muted); }
 .lineup .num { text-align: right; font-variant-numeric: tabular-nums; }
-.log { list-style: none; margin: 0; padding: 0; font-size: 0.86rem; display: grid; gap: 4px; max-height: 320px; overflow-y: auto; }
+.log { list-style: none; margin: 0; padding: 0; font-size: 0.86rem; display: grid; gap: 4px; max-height: 60vh; overflow-y: auto; }
 .log li.mine { font-weight: 700; color: var(--accent); }
 @media (max-width: 900px) { .room { grid-template-columns: 1fr; } .side { position: static; } }
+
+.my-team { margin: 0 0 18px; }
+.team-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; }
+.team-cols .group-title { margin-top: 4px; }
+@media (max-width: 700px) { .team-cols { grid-template-columns: 1fr; } }
+
+/* ---------- My lineup ---------- */
+.add-player { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin: 0 0 16px; }
+.add-player .field { min-width: 320px; }
+.lineup-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px; align-items: start; }
+.lineup.big { font-size: 0.92rem; }
+.lineup.big td { padding: 7px 6px; vertical-align: top; }
+.lineup.big .player { font-weight: 600; margin-right: 6px; }
+.lineup .remove { border: none; background: none; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: 0 4px; }
+.lineup .remove:hover { color: #9b2c2c; }
+.close-note { font-size: 0.8rem; color: #7a5600; margin-top: 3px; }
+@media (max-width: 900px) { .lineup-grid { grid-template-columns: 1fr; } }
 
 /* ---------- Footer ---------- */
 .footer { background: var(--ink); color: var(--on-ink-muted); border-top: 3px solid var(--accent); font-size: 0.85rem; }

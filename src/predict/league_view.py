@@ -12,6 +12,7 @@ Approximation (labelled in the app): bonuses (300+ yds) are scored on the projec
 the chance of reaching them. The likely range moves by the same amount.
 """
 
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -20,8 +21,9 @@ import polars as pl
 
 from src.backtest.harness import SCORING as PPR
 from src.predict.week import STAT_PREFIX
-from src.scoring.config import Scoring
+from src.scoring.config import SLOT_ELIGIBILITY, Scoring
 from src.scoring.engine import add_fantasy_points
+from src.scoring.lineup import FILL_ORDER, Player, optimal_lineup
 
 PREDICTIONS = Path("predictions")
 EASTERN = ZoneInfo("America/New_York")  # nflverse game times are US Eastern
@@ -83,3 +85,50 @@ def league_projections(run: Path, scoring: Scoring, now: datetime | None = None)
             .sort(["out", "points"], descending=[False, True], nulls_last=True)
             .select("player_id", "player_display_name", "position", "team", "opponent_team", "report_status",
                     "p_play", "points", "low", "high", "blend_sources", "out", "kickoff_label", "started"))
+
+
+CLOSE_CALL = 1.5  # points: a bench player this close to a starter he could replace is flagged
+
+
+def best_lineup(rows: list[dict], roster) -> dict:
+    """Start/sit for one team. rows = league_projections rows for the user's players.
+    Returns starters [{slot, row}], bench [{row, close}], and empty starting slots. Uses the same
+    optimal-lineup code as scoring and the draft (src/scoring/lineup.py). Ruled-out players never start.
+    K / DST aren't projected: the page tells the user to set those themselves."""
+    by_id = {r["player_id"]: r for r in rows}
+    healthy = [Player(r["player_id"], r["position"], r["points"] or 0.0) for r in rows if not r["out"]]
+    skill_roster = replace_kdst(roster)
+    lineup = optimal_lineup(healthy, skill_roster)
+    starters, used = [], set()
+    for slot in FILL_ORDER:
+        for k in range(getattr(skill_roster, slot)):
+            players = lineup.get(slot, [])
+            if k < len(players):
+                used.add(players[k].id)
+                starters.append({"slot": slot, "row": by_id[players[k].id]})
+            else:
+                starters.append({"slot": slot, "row": None})
+    bench = []
+    for r in sorted((r for r in rows if r["player_id"] not in used), key=lambda r: (r["out"], -(r["points"] or 0))):
+        close = None
+        if not r["out"] and not r["started"]:  # a player whose game kicked off is locked: no swap to suggest
+            rivals = [s["row"] for s in starters if s["row"] and not s["row"]["started"]
+                      and r["position"] in SLOT_ELIGIBILITY[s["slot"]]]
+            if rivals:
+                weakest = min(rivals, key=lambda x: x["points"] or 0)
+                gap = (weakest["points"] or 0) - (r["points"] or 0)
+                if gap <= CLOSE_CALL:
+                    close = {"name": weakest["player_display_name"], "gap": round(gap, 1)}
+        bench.append({"row": r, "close": close})
+    for s in starters:  # mark starters who are in a close call too
+        if s["row"]:
+            s["close"] = next((b["row"]["player_display_name"] for b in bench
+                               if b["close"] and b["close"]["name"] == s["row"]["player_display_name"]), None)
+    total = sum(s["row"]["points"] or 0 for s in starters if s["row"])
+    return {"starters": starters, "bench": bench, "total": round(total, 1),
+            "kdst": [k for k in ("K", "DST") for _ in range(getattr(roster, k))]}
+
+
+def replace_kdst(roster):
+    """The roster's starting slots without K / DST (not projected)."""
+    return replace(roster, K=0, DST=0)

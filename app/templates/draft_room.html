@@ -45,6 +45,27 @@
   {% endif %}
 </section>
 
+{# ---------- my team: starters and bench side by side ---------- #}
+<section class="panel my-team">
+  <h2 class="panel-title">My team <span class="muted small">{{ starters }} projected season pts from starters</span></h2>
+  <div class="team-cols">
+    {% for title, group in [("Starters", lineup|rejectattr("slot", "equalto", "BN")|list), ("Bench", lineup|selectattr("slot", "equalto", "BN")|list)] %}
+    <div>
+      <h3 class="group-title">{{ title }}</h3>
+      <table class="lineup">
+        {% for r in group %}
+        <tr class="{% if r.slot == 'BN' %}bench{% endif %}{% if not r.pick %} empty{% endif %}">
+          <td class="slot">{{ "SFLX" if r.slot == "SUPERFLEX" else r.slot }}</td>
+          <td>{% if r.pick %}{{ r.pick.name }} <span class="muted small">{{ r.pick.position }} · R{{ r.pick.round }}</span>{% else %}<span class="muted">empty</span>{% endif %}</td>
+          <td class="num">{{ "%.0f"|format(r.points) if r.points is not none else "" }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
 <div class="room">
   {# ---------- board ---------- #}
   <section class="board">
@@ -87,18 +108,6 @@
 
   {# ---------- my team + recent picks ---------- #}
   <aside class="side">
-    <div class="panel">
-      <h2 class="panel-title">My team <span class="muted small">{{ starters }} pts from starters</span></h2>
-      <table class="lineup">
-        {% for r in lineup %}
-        <tr class="{% if r.slot == 'BN' %}bench{% endif %}{% if not r.pick %} empty{% endif %}">
-          <td class="slot">{{ "SFLX" if r.slot == "SUPERFLEX" else r.slot }}</td>
-          <td>{% if r.pick %}{{ r.pick.name }} <span class="muted small">{{ r.pick.position }} · R{{ r.pick.round }}</span>{% else %}<span class="muted">empty</span>{% endif %}</td>
-          <td class="num">{{ "%.0f"|format(r.points) if r.points is not none else "" }}</td>
-        </tr>
-        {% endfor %}
-      </table>
-    </div>
     <div class="panel">
       <h2 class="panel-title">Recent picks</h2>
       <ol class="log">

@@ -100,3 +100,36 @@ def test_superflex_filter_only_when_league_has_the_slot(client):
 def test_weekly_page_without_predictions(tmp_path):
     app = create_app(leagues_dir=tmp_path, lines_provider=lambda: [], predictions_dir=tmp_path / "none")
     assert "No predictions saved yet" in app.test_client().get("/weekly").get_data(as_text=True)
+
+
+def _row(pid, pos, pts, out=False, started=False):
+    return {"player_id": pid, "player_display_name": pid, "position": pos, "points": pts, "out": out, "started": started}
+
+
+def test_best_lineup_fills_slots_and_flags_close_calls():
+    from src.predict.league_view import best_lineup
+    roster = PRESETS["standard-ppr"].roster
+    rows = [_row("qb", "QB", 18), _row("rb1", "RB", 15), _row("rb2", "RB", 12), _row("rb3", "RB", 11.2),
+            _row("wr1", "WR", 14), _row("wr2", "WR", 13), _row("wr3", "WR", 11.5), _row("te", "TE", 9),
+            _row("hurt", "WR", 30, out=True)]
+    res = best_lineup(rows, roster)
+    start = {s["slot"]: s["row"]["player_id"] for s in res["starters"] if s["row"]}
+    assert start["QB"] == "qb" and start["FLEX"] == "wr3"          # 11.5 beats rb3 11.2
+    assert "hurt" not in start.values()                          # ruled out never starts
+    bench = {b["row"]["player_id"]: b["close"] for b in res["bench"]}
+    assert bench["rb3"] is not None                              # 11.2 vs the 11.5 FLEX: close call
+    assert bench["hurt"] is None
+    assert res["kdst"] == ["K", "DST"]
+
+
+def test_no_close_call_once_a_game_kicked_off():
+    from src.predict.league_view import best_lineup
+    roster = PRESETS["standard-ppr"].roster
+    rows = [_row("rb1", "RB", 15), _row("rb2", "RB", 12), _row("rb3", "RB", 11.9, started=True)]
+    res = best_lineup(rows, roster)
+    assert all(b["close"] is None for b in res["bench"])
+
+
+def test_lineup_page_shows_my_starters(client):
+    page = client.get("/lineup?league=preset:standard-ppr&p=qb&p=wr").get_data(as_text=True)
+    assert "who should I start?" in page and "Q B" in page and "W R" in page

@@ -30,6 +30,7 @@
       </a>
       <nav class="nav">
         <a href="{{ url_for('draft.home') }}" class="{% if request.endpoint and request.endpoint.startswith('draft.') %}active{% endif %}">Draft</a>
+        <a href="{{ url_for('lineup') }}" class="{% if request.endpoint == 'lineup' %}active{% endif %}">My lineup</a>
         <a href="{{ url_for('weekly') }}" class="{% if request.endpoint == 'weekly' %}active{% endif %}">This week</a>
         <a href="{{ url_for('index') }}" class="{% if request.endpoint == 'index' %}active{% endif %}">Leagues</a>
         <a class="button primary" href="{{ url_for('new_league') }}">New league</a>

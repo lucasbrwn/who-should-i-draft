@@ -11,7 +11,7 @@ from flask import Flask, abort, flash, redirect, render_template, request, url_f
 from app.draft_routes import bp as draft_bp
 from app.lines import upcoming_lines
 from src.draft.engine import DRAFTS_DIR
-from src.predict.league_view import PREDICTIONS, latest_run, league_projections, run_label
+from src.predict.league_view import PREDICTIONS, best_lineup, latest_run, league_projections, run_label
 from src.scoring.config import (
     LEAGUES_DIR, PLANNED_TYPES, PRESETS, SUPPORTED_TYPES, League, LeagueConfig, Roster, Scoring,
     list_leagues, load_league, save_league, slugify,
@@ -120,6 +120,20 @@ def create_app(leagues_dir: Path = LEAGUES_DIR, lines_provider=upcoming_lines,
             "weekly.html", config=config, choice=choice, errors=errors, rows=rows,
             run=run_label(run) if run else None, leagues=list_leagues(leagues_dir), presets=PRESETS,
             sections=form_sections(config), superflex=config.roster.SUPERFLEX > 0)
+
+    @app.get("/lineup")
+    def lineup():
+        config, choice, errors = weekly_league(request.args.get("league"), request.args, leagues_dir)
+        run = latest_run(predictions_dir)
+        rows = league_projections(run, config.scoring).to_dicts() if run else []
+        chosen = list(dict.fromkeys(request.args.getlist("p")))
+        by_id = {r["player_id"]: r for r in rows}
+        mine = [by_id[i] for i in chosen if i in by_id]
+        result = best_lineup(mine, config.roster) if mine else None
+        return render_template(
+            "lineup.html", config=config, choice=choice, errors=errors, run=run_label(run) if run else None,
+            leagues=list_leagues(leagues_dir), presets=PRESETS, players=rows, chosen=[r["player_id"] for r in mine],
+            result=result, missing=[i for i in chosen if i not in by_id])
 
     @app.get("/leagues/new")
     def new_league():

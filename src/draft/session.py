@@ -153,7 +153,9 @@ def my_lineup(draft: Draft, config: LeagueConfig, points: dict[str, float]) -> l
             if pick:
                 used.add(pick.player_id)
             rows.append({"slot": slot, "pick": pick, "points": points.get(pick.player_id) if pick else None})
-    for p in mine:
-        if p.player_id not in used:
-            rows.append({"slot": "BN", "pick": p, "points": points.get(p.player_id)})
+    bench = [p for p in mine if p.player_id not in used]
+    for p in bench:
+        rows.append({"slot": "BN", "pick": p, "points": points.get(p.player_id)})
+    for _ in range(max(0, config.roster.BENCH - len(bench))):  # open bench spots, so the user sees what's left
+        rows.append({"slot": "BN", "pick": None, "points": None})
     return rows

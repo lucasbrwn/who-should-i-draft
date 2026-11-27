@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}My lineup · Front Office{% endblock %}
+{% macro player_cell(r) -%}
+  <span class="player">{{ r.player_display_name }}</span>
+  <span class="muted small">{{ r.position }} · {{ r.team }} vs {{ r.opponent_team }}{% if r.kickoff_label %} · {{ r.kickoff_label }}{% endif %}</span>
+  {% if r.out %}<span class="tag bad">Out</span>{% elif r.report_status %}<span class="tag warn">{{ r.report_status }}</span>{% endif %}
+  {% if r.started and not r.out %}<span class="tag">Kicked off</span>{% endif %}
+{%- endmacro %}
+{% macro remove(r) -%}
+  <button type="button" class="remove" data-remove="{{ r.player_id }}" title="Remove {{ r.player_display_name }}" aria-label="Remove {{ r.player_display_name }}">×</button>
+{%- endmacro %}
+{% block content %}
+<h1 class="section-title">{% if run %}Week {{ run.week }}: who should I start?{% else %}My lineup{% endif %}</h1>
+
+<div class="settings-bar">
+  <label class="field">
+    <span class="label">League</span>
+    <select id="league-select">
+      {% if leagues %}<optgroup label="Your leagues">
+        {% for slug, l in leagues.items() %}<option value="{{ slug }}" {% if choice == slug %}selected{% endif %}>{{ l.league.name }}</option>{% endfor %}
+      </optgroup>{% endif %}
+      <optgroup label="Presets">
+        {% for key, p in presets.items() %}<option value="preset:{{ key }}" {% if choice == 'preset:' ~ key %}selected{% endif %}>{{ p.league.name }}</option>{% endfor %}
+      </optgroup>
+    </select>
+  </label>
+  <p class="muted small summary">{{ config.summary() }} · custom rules: save them as a league on <a href="{{ url_for('weekly') }}">This week</a></p>
+</div>
+
+{% if not run %}
+<div class="notice">No predictions saved yet. Run <code>python -m src.predict --season 2026 --week N</code> first.</div>
+{% else %}
+<div class="add-player">
+  <label class="field">
+    <span class="label">Add a player from your team</span>
+    <input type="text" id="add-input" list="players-dl" placeholder="Start typing a name…" autocomplete="off">
+  </label>
+  <button class="button primary" type="button" id="add-btn">Add</button>
+  {% if chosen %}<button class="button ghost" type="button" id="clear-btn">Clear roster</button>{% endif %}
+  <datalist id="players-dl">
+    {% for r in players %}<option value="{{ r.player_display_name }} ({{ r.position }}, {{ r.team }})"></option>{% endfor %}
+  </datalist>
+</div>
+{% if missing %}<div class="notice">{{ missing|length }} player(s) from your saved roster aren't playing this week (bye or no longer active) and were left out.</div>{% endif %}
+
+{% if not result %}
+  <p class="muted">Add the QBs, RBs, WRs and TEs on your fantasy roster. Your best lineup for {{ config.league.name }} appears here,
+    with the projection for each player in this league's scoring. Your roster is remembered in this browser.</p>
+{% else %}
+<div class="lineup-grid">
+  <section class="panel">
+    <h2 class="panel-title">Start <span class="muted small">{{ result.total }} projected pts</span></h2>
+    <table class="lineup big">
+      {% for s in result.starters %}
+      <tr class="{% if not s.row %}empty{% endif %}">
+        <td class="slot">{{ "SFLX" if s.slot == "SUPERFLEX" else s.slot }}</td>
+        {% if s.row %}
+        <td>{{ player_cell(s.row) }}{% if s.close %}<span class="tag warn" title="Close call with {{ s.close }} on your bench">close call</span>{% endif %}</td>
+        <td class="num strong">{{ "%.1f"|format(s.row.points) }}</td>
+        <td class="num muted small">{{ "%.1f"|format(s.row.low) }}–{{ "%.1f"|format(s.row.high) }}</td>
+        <td>{{ remove(s.row) }}</td>
+        {% else %}
+        <td colspan="4" class="muted">empty: add a {{ {"FLEX": "RB / WR / TE", "SUPERFLEX": "QB / RB / WR / TE"}.get(s.slot, s.slot) }}</td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+      {% for k in result.kdst %}
+      <tr class="empty"><td class="slot">{{ k }}</td><td colspan="4" class="muted">set yourself: we don't project kickers or defenses</td></tr>
+      {% endfor %}
+    </table>
+  </section>
+  <section class="panel">
+    <h2 class="panel-title">Bench</h2>
+    {% if result.bench %}
+    <table class="lineup big">
+      {% for b in result.bench %}
+      <tr>
+        <td>{{ player_cell(b.row) }}
+          {% if b.close %}<div class="close-note">Close call: {{ b.close.gap }} pts behind {{ b.close.name }}. Your call: check news and matchups.</div>{% endif %}</td>
+        <td class="num strong">{{ "%.1f"|format(b.row.points) if not b.row.out else "–" }}</td>
+        <td>{{ remove(b.row) }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="muted">Nobody on the bench yet.</p>{% endif %}
+  </section>
+</div>
+<p class="muted small method">Projection = the blend of our model, ESPN and FantasyPros, in {{ config.league.name }}'s scoring
+  (see This week). The lineup is the highest-projected legal lineup for your slots; ruled-out players never start.
+  "Close call" = a bench player within 1.5 pts of the starter he'd replace: projections can't separate them.</p>
+{% endif %}
+{% endif %}
+
+<script>
+  const choice = {{ choice|tojson }};
+  const chosen = {{ chosen|tojson }};
+  const ids = { {% for r in players %}{{ (r.player_display_name ~ " (" ~ r.position ~ ", " ~ r.team ~ ")")|tojson }}: {{ r.player_id|tojson }}{{ "," if not loop.last }}{% endfor %} };
+  const key = "fo-roster";
+  const go = (league, list) => {
+    const q = new URLSearchParams({ league });
+    list.forEach(id => q.append("p", id));
+    location = "{{ url_for('lineup') }}?" + q;
+  };
+  const params = new URLSearchParams(location.search);
+  if (params.has("p") || params.get("clear")) localStorage.setItem(key, JSON.stringify(chosen));
+  else {
+    const saved = JSON.parse(localStorage.getItem(key) || "[]");
+    if (saved.length) go(choice, saved);   // remembered roster
+  }
+  document.getElementById("league-select").addEventListener("change", e => go(e.target.value, chosen));
+  const input = document.getElementById("add-input");
+  const add = () => {
+    const id = ids[input.value];
+    if (!id) { input.setCustomValidity("Pick a player from the list"); input.reportValidity(); return; }
+    if (!chosen.includes(id)) go(choice, [...chosen, id]);
+  };
+  document.getElementById("add-btn")?.addEventListener("click", add);
+  input?.addEventListener("input", () => { input.setCustomValidity(""); if (ids[input.value]) add(); });
+  input?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+  document.querySelectorAll("[data-remove]").forEach(b =>
+    b.addEventListener("click", () => go(choice, chosen.filter(id => id !== b.dataset.remove))));
+  document.getElementById("clear-btn")?.addEventListener("click", () => {
+    localStorage.removeItem(key); location = "{{ url_for('lineup') }}?league=" + encodeURIComponent(choice) + "&clear=1";
+  });
+</script>
+{% endblock %}
