@@ -27,6 +27,7 @@ from pathlib import Path
 import polars as pl
 
 from src.backtest.harness import compare, run, summarize, weekly_metrics
+from src.features.defense_rating import FEATURES as DEF_RATING
 from src.features.team import WX_FEATURES
 from src.models.boosting import TUNED_PATH, BoostingModel
 
@@ -44,15 +45,20 @@ def markdown(df: pl.DataFrame) -> str:
 def main() -> None:
     feats = pl.read_parquet(FEATURES_PATH)
     assert all(c in feats.columns for c in WX_FEATURES), "rebuild features first: python -m src.features"
-    champ = BoostingModel(tuned=TUNED_PATH, name=CHAMPION, drop=WX_FEATURES)
-    chall = BoostingModel(tuned=TUNED_PATH, name=CHALLENGER, drop=["temp", "wind"])
-    results = pl.concat([run(champ, feats), run(chall, feats)])
+    champ = BoostingModel(tuned=TUNED_PATH, name=CHAMPION, drop=WX_FEATURES + DEF_RATING)  # current product: no defense rating
+    chall = BoostingModel(tuned=TUNED_PATH, name=CHALLENGER, drop=["temp", "wind"] + DEF_RATING)
+    cache = Path("data/processed/ab_weather_results.parquet")
+    if cache.exists():
+        results = pl.read_parquet(cache)
+    else:
+        results = pl.concat([run(champ, feats), run(chall, feats)])
+        results.write_parquet(cache)
     weekly = weekly_metrics(results)
     diff = compare(weekly, CHALLENGER, CHAMPION)
 
     sig_better = sig_worse = 0
-    for lo, hi in diff.select(pl.col("mae_diff").str.extract(r"\[(-?[\d.]+),").cast(pl.Float64),
-                              pl.col("mae_diff").str.extract(r", (-?[\d.]+)\]").cast(pl.Float64)).rows():
+    for lo, hi in diff.select(pl.col("mae_diff").str.extract(r"\[(-?[\d.]+),").cast(pl.Float64).alias("lo"),
+                              pl.col("mae_diff").str.extract(r", (-?[\d.]+)\]").cast(pl.Float64).alias("hi")).rows():
         sig_better += hi < 0
         sig_worse += lo > 0
     keep = sig_better >= 1 and sig_worse == 0

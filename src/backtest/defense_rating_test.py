@@ -55,13 +55,18 @@ def main() -> None:
     base_drop, base_name = weather_base()
     champ = BoostingModel(tuned=TUNED_PATH, name=CHAMPION, drop=base_drop + FEATURES)
     chall = BoostingModel(tuned=TUNED_PATH, name=CHALLENGER, drop=base_drop)
-    results = pl.concat([run(champ, feats), run(chall, feats)])
+    cache = Path("data/processed/ab_defense_rating_results.parquet")
+    if cache.exists():
+        results = pl.read_parquet(cache)
+    else:
+        results = pl.concat([run(champ, feats), run(chall, feats)])
+        results.write_parquet(cache)
     weekly = weekly_metrics(results)
     diff = compare(weekly, CHALLENGER, CHAMPION)
 
     sig_better = sig_worse = 0
-    for lo, hi in diff.select(pl.col("mae_diff").str.extract(r"\[(-?[\d.]+),").cast(pl.Float64),
-                              pl.col("mae_diff").str.extract(r", (-?[\d.]+)\]").cast(pl.Float64)).rows():
+    for lo, hi in diff.select(pl.col("mae_diff").str.extract(r"\[(-?[\d.]+),").cast(pl.Float64).alias("lo"),
+                              pl.col("mae_diff").str.extract(r", (-?[\d.]+)\]").cast(pl.Float64).alias("hi")).rows():
         sig_better += hi < 0
         sig_worse += lo > 0
     keep = sig_better >= 1 and sig_worse == 0
