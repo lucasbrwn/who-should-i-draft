@@ -8,7 +8,9 @@ from pathlib import Path
 
 from flask import Flask, abort, flash, redirect, render_template, request, url_for
 
+from app.draft_routes import bp as draft_bp
 from app.lines import upcoming_lines
+from src.draft.engine import DRAFTS_DIR
 from src.predict.league_view import PREDICTIONS, latest_run, league_projections, run_label
 from src.scoring.config import (
     LEAGUES_DIR, PLANNED_TYPES, PRESETS, SUPPORTED_TYPES, League, LeagueConfig, Roster, Scoring,
@@ -85,9 +87,11 @@ def weekly_league(choice: str | None, args, leagues_dir: Path) -> tuple[LeagueCo
 
 
 def create_app(leagues_dir: Path = LEAGUES_DIR, lines_provider=upcoming_lines,
-               predictions_dir: Path = PREDICTIONS) -> Flask:
+               predictions_dir: Path = PREDICTIONS, drafts_dir: Path = DRAFTS_DIR) -> Flask:
     app = Flask(__name__)
     app.secret_key = "local-dev-only"
+    app.config.update(LEAGUES_DIR=leagues_dir, DRAFTS_DIR=drafts_dir)
+    app.register_blueprint(draft_bp)
 
     @app.context_processor
     def scoreboard():

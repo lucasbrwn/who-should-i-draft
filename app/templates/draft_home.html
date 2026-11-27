@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Draft · Front Office{% endblock %}
+{% block content %}
+<h1 class="section-title">Start a draft</h1>
+
+<form method="post" action="{{ url_for('draft.new') }}" class="settings">
+  <fieldset>
+    <legend>New draft</legend>
+    <div class="grid">
+      <label class="field">
+        <span class="label">League</span>
+        <select name="league" id="draft-league">
+          {% for slug, name in leagues %}
+          <option value="{{ slug }}" data-teams="{{ teams[slug] }}">{{ name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span class="label">Your draft slot</span>
+        <input type="number" name="slot" id="draft-slot" value="1" min="1" max="{{ teams[leagues[0][0]] }}" required>
+        <span class="help" id="slot-help"></span>
+      </label>
+    </div>
+    <div class="options">
+      <label class="check big"><input type="checkbox" name="mock" value="1" checked>
+        <span><strong>Mock draft</strong>: the other teams pick automatically, the way real drafters do (by ADP).
+        Untick to enter every team's picks yourself during a real draft.</span></label>
+      <label class="check big"><input type="checkbox" name="third_round_reversal" value="1">
+        <span><strong>Third-round reversal</strong>: round 3 goes in the same direction as round 2.</span></label>
+    </div>
+  </fieldset>
+  <div class="actions"><button class="button primary large" type="submit">Start draft</button></div>
+</form>
+
+{% if saved %}
+<h2 class="section-title">Your drafts</h2>
+<ul class="cards">
+  {% for s in saved %}
+  <li class="card">
+    <div>
+      <h3 class="card-title">{{ s.league }}</h3>
+      <p class="muted small">{{ "Mock" if s.draft.mock else "Live" }} · slot {{ s.draft.user_slot }} of {{ s.draft.teams }}
+        · {{ s.status }} · started {{ s.draft.draft_id[:4] }}-{{ s.draft.draft_id[4:6] }}-{{ s.draft.draft_id[6:8] }}</p>
+    </div>
+    <div class="card-actions">
+      <a class="button" href="{{ url_for('draft.room', slug=s.slug, draft_id=s.draft.draft_id) }}">{{ "View" if s.draft.is_complete else "Resume" }}</a>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+<script>
+  const sel = document.getElementById("draft-league"), slot = document.getElementById("draft-slot");
+  const help = document.getElementById("slot-help");
+  const sync = () => {
+    const n = sel.selectedOptions[0].dataset.teams;
+    slot.max = n; help.textContent = `1 to ${n}`;
+    if (+slot.value > +n) slot.value = n;
+  };
+  sel.addEventListener("change", sync); sync();
+</script>
+{% endblock %}

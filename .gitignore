@@ -12,6 +12,10 @@ data/raw/*
 data/processed/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
+# the website's draft board (small; lets a fresh clone run the draft room)
+!data/processed/season_projections/
+data/processed/season_projections/*
+!data/processed/season_projections/board_2026.parquet
 
 # Logs
 logs/

@@ -44,6 +44,7 @@ class Draft:
     rounds: int
     user_slot: int                      # 1-based draft slot of the user's team
     third_round_reversal: bool = False
+    mock: bool = False                  # mock draft: the other teams pick automatically (web app)
     team_names: list[str] = field(default_factory=list)
     picks: list[Pick] = field(default_factory=list)
     draft_id: str = field(default_factory=lambda: datetime.now().strftime("%Y%m%d-%H%M%S"))
@@ -55,9 +56,10 @@ class Draft:
             self.team_names = [("You" if i == self.user_slot - 1 else f"Team {i + 1}") for i in range(self.teams)]
 
     @classmethod
-    def for_league(cls, slug: str, config: LeagueConfig, user_slot: int, third_round_reversal: bool = False) -> "Draft":
+    def for_league(cls, slug: str, config: LeagueConfig, user_slot: int, third_round_reversal: bool = False,
+                   mock: bool = False) -> "Draft":
         return cls(league_slug=slug, teams=config.league.teams, rounds=config.roster.size,
-                   user_slot=user_slot, third_round_reversal=third_round_reversal)
+                   user_slot=user_slot, third_round_reversal=third_round_reversal, mock=mock)
 
     # ---------- order ----------
     @property

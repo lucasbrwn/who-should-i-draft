@@ -9,7 +9,7 @@ An AI fantasy football draft assistant. It projects player performance from real
 ## Quick start
 
 You need **Python 3.11 or newer** and **git**. Pick your computer below and follow the steps in order.
-Every command is typed in a terminal, from the project folder (the folder with this README in it).
+Type each command line by line into the terminal.
 
 The virtual environment (the project's private copy of Python packages) lives in your home folder,
 **not** inside the project, so OneDrive / iCloud / Dropbox don't try to sync thousands of package files.
@@ -19,13 +19,17 @@ The run scripts below expect it there.
 
 Open **PowerShell** (Start menu, type "PowerShell"), then:
 
-**1. One-time setup**
+**1. One-time setup** (download the project, then install its packages)
 
 ```powershell
-cd path\to\who-should-i-draft                       # the project folder
+cd ~
+git clone https://github.com/lucasbrwn/who-should-i-draft.git
+cd who-should-i-draft
 python -m venv $env:USERPROFILE\.venvs\whoshouldidraft
 & $env:USERPROFILE\.venvs\whoshouldidraft\Scripts\python.exe -m pip install -r requirements.txt
 ```
+
+Already have the project folder? Skip the `git clone` line and `cd` into your copy instead. Next time, just open PowerShell, `cd ~/who-should-i-draft`, and go to step 2.
 
 If PowerShell says *"running scripts is disabled on this system"* in any step below, run this once and answer **Y**:
 
@@ -41,27 +45,31 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 Open **http://127.0.0.1:5000** in your browser. Press **Ctrl+C** in PowerShell to stop it.
 
-**3. Other commands** (optional): first turn the environment on for this PowerShell window, then use `python`:
+**3. Other commands** (optional). The first line turns the environment on for this window (the prompt then starts with `(whoshouldidraft)`); then: this week's projections, a data refresh, and all tests.
 
 ```powershell
-& $env:USERPROFILE\.venvs\whoshouldidraft\Scripts\Activate.ps1    # prompt now starts with (whoshouldidraft)
-python -m src.predict --season 2026 --week 13                          # this week's projections
-python -m src.ingest --seasons 2026                                     # refresh this season's data
-pytest                                                                  # run all tests
+& $env:USERPROFILE\.venvs\whoshouldidraft\Scripts\Activate.ps1
+python -m src.predict --season 2026 --week 13
+python -m src.ingest --seasons 2026
+pytest
 ```
 
 ### macOS (Terminal)
 
 Open **Terminal** (Spotlight, type "Terminal"), then:
 
-**1. One-time setup**
+**1. One-time setup** (download the project, then install its packages)
 
 ```bash
-cd path/to/who-should-i-draft                         # the project folder
+cd ~
+git clone https://github.com/lucasbrwn/who-should-i-draft.git
+cd who-should-i-draft
 python3 -m venv ~/.venvs/whoshouldidraft
 ~/.venvs/whoshouldidraft/bin/python -m pip install -r requirements.txt
 chmod +x scripts/run_app.sh
 ```
+
+Next time, just open Terminal, run `cd ~/who-should-i-draft`, and go to step 2. To get the newest version later: `git pull` inside that folder.
 
 If `python3` isn't found, install Python from https://www.python.org/downloads/ (or `brew install python`).
 
@@ -73,13 +81,13 @@ If `python3` isn't found, install Python from https://www.python.org/downloads/ 
 
 Open **http://127.0.0.1:5000** in your browser. Press **Control+C** in Terminal to stop it.
 
-**3. Other commands** (optional): first turn the environment on for this Terminal window, then use `python`:
+**3. Other commands** (optional). The first line turns the environment on for this window (the prompt then starts with `(whoshouldidraft)`); then: this week's projections, a data refresh, and all tests.
 
 ```bash
-source ~/.venvs/whoshouldidraft/bin/activate        # prompt now starts with (whoshouldidraft)
-python -m src.predict --season 2026 --week 13       # this week's projections
-python -m src.ingest --seasons 2026                 # refresh this season's data
-pytest                                              # run all tests
+source ~/.venvs/whoshouldidraft/bin/activate
+python -m src.predict --season 2026 --week 13
+python -m src.ingest --seasons 2026
+pytest
 ```
 
 > The automatic weekly runs (`scripts/register_*_task.ps1`) use Windows Task Scheduler and are Windows-only.
@@ -103,22 +111,22 @@ The site reloads itself when you save a Python or template file (refresh the bro
 With the environment turned on (step 3 above), on Windows or macOS:
 
 ```bash
-python -m src.ingest                  # everything below, then data/processed/player_weeks.parquet
-python -m src.ingest --seasons 2026   # weekly refresh of the current season
-python -m src.ingest --no-download    # rebuild processed tables from raw files on disk
+python -m src.ingest
+python -m src.ingest --seasons 2026
+python -m src.ingest --no-download
 ```
 
 Or one source at a time:
 
 ```bash
-python -m src.ingest.player_stats     # weekly player stats, 2020+
-python -m src.ingest.schedules        # schedules, Vegas lines, weather + line snapshot
-python -m src.ingest.availability     # snap counts + injury reports (run after player_stats)
-python -m src.ingest.pbp              # play-by-play + participation + FTN charting
+python -m src.ingest.player_stats
+python -m src.ingest.schedules
+python -m src.ingest.availability
+python -m src.ingest.pbp
 python -m src.ingest.in_game_injuries # weekly rosters + who got hurt mid-game (run after pbp)
-python -m src.ingest.player_weeks     # the master table (run last)
-python -m src.ingest.crosscheck       # verify stats against play-by-play
-python -m src.scoring.validate        # verify the scoring engine against nflverse + Sleeper
+python -m src.ingest.player_weeks
+python -m src.ingest.crosscheck
+python -m src.scoring.validate
 ```
 
 **Player-week table:** one row per QB/RB/WR/TE per regular-season game where he took an offensive snap or recorded a stat. Zero = played and did nothing; no row = didn't play. Includes snap share, that week's injury report, and `left_injured` (hurt mid-game and played under half his usual snaps).

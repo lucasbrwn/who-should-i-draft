@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block title %}Draft room · {{ league }} · Front Office{% endblock %}
+{% block content %}
+<div class="room-head">
+  <h1 class="section-title">{{ league }} draft</h1>
+  <p class="muted small">{{ "Mock draft" if draft.mock else "Live draft" }} · {{ draft.teams }} teams · you pick from slot {{ draft.user_slot }}
+    · {{ config.summary() }} · {{ season }} preseason projections</p>
+</div>
+
+{# ---------- on the clock ---------- #}
+<section class="clock {% if my_turn %}mine{% endif %}" id="clock">
+  {% if on_clock is none %}
+    <div class="clock-line"><span class="clock-title">Draft complete</span>
+      <span class="muted">Your starting lineup projects {{ starters }} season points.</span></div>
+  {% else %}
+    <div class="clock-line">
+      <span class="clock-pick">Round {{ round }} · Pick {{ pick_in_round }} <span class="muted">(#{{ draft.next_overall }})</span></span>
+      <span class="clock-title">{% if my_turn %}You're on the clock{% else %}{{ draft.team_names[on_clock] }} on the clock{% endif %}</span>
+      {% if not my_turn and next_mine %}<span class="muted small">Your next pick: #{{ next_mine }}</span>{% endif %}
+      <form method="post" action="{{ url_for('draft.undo', slug=slug, draft_id=draft.draft_id) }}" class="undo">
+        <button class="button ghost" type="submit" {% if not draft.picks %}disabled{% endif %}
+                title="{{ 'Back to before your last pick' if draft.mock else 'Remove the last pick' }}">Undo</button>
+      </form>
+    </div>
+
+    {% if need_kdst %}
+      <div class="notice">{{ draft.team_names[on_clock] }} must fill {{ need_kdst|join(" and ") }} now (picks left = open K/DST slots).</div>
+    {% endif %}
+
+    {% if my_turn %}
+      <div class="recs" id="recs" data-url="{{ url_for('draft.recommend_json', slug=slug, draft_id=draft.draft_id) }}">
+        <p class="thinking"><span class="spinner"></span> Simulating the rest of the draft to find your best pick… (about 10 seconds)</p>
+      </div>
+    {% endif %}
+
+    <details class="kdst" {% if need_kdst %}open{% endif %}>
+      <summary>Draft a kicker or defense</summary>
+      <form method="post" action="{{ url_for('draft.pick', slug=slug, draft_id=draft.draft_id) }}" class="inline-form">
+        <select name="kdst">{% for p in ["K", "DST"] %}<option {% if need_kdst and need_kdst[0] == p %}selected{% endif %}>{{ p }}</option>{% endfor %}</select>
+        <input type="text" name="name" placeholder="Name (optional), e.g. Ravens D" maxlength="40">
+        <button class="button" type="submit">Draft</button>
+      </form>
+      <p class="muted small">We don't project kickers or defenses: the recommender leaves them for your last picks.</p>
+    </details>
+  {% endif %}
+</section>
+
+<div class="room">
+  {# ---------- board ---------- #}
+  <section class="board">
+    <div class="filters" role="group" aria-label="Position">
+      {% for pos in ["ALL", "QB", "RB", "WR", "TE", "FLEX"] %}
+      <button type="button" class="chip pos{% if pos == 'ALL' %} on{% endif %}" data-pos="{{ pos }}">{{ pos }}</button>
+      {% endfor %}
+      {% if superflex %}<button type="button" class="chip pos" data-pos="SUPERFLEX">SUPERFLEX</button>{% endif %}
+      <input type="search" id="search" placeholder="Search players" aria-label="Search players">
+    </div>
+    <div class="table-wrap tall">
+    <table class="proj" id="board">
+      <thead><tr><th>#</th><th>Player</th><th>Pos</th><th>Team</th><th class="num">Proj pts</th>
+        <th class="num">Value</th><th class="num">ADP</th><th>Tier</th><th></th></tr></thead>
+      <tbody>
+      {% for p in available %}
+        <tr data-pos="{{ p.position }}" data-tier="{{ p.tier }}" data-name="{{ p.player_display_name|lower }}" data-id="{{ p.player_id }}">
+          <td class="rank"></td>
+          <td class="player">{{ p.player_display_name }}</td>
+          <td>{{ p.position }}{{ p.pos_rank }}</td>
+          <td>{{ p.team or "" }}</td>
+          <td class="num strong">{{ "%.0f"|format(p.points) }}</td>
+          <td class="num">{{ "%+.0f"|format(p.vor) }}</td>
+          <td class="num">{{ "%.0f"|format(p.adp) if p.adp is not none else "–" }}</td>
+          <td><span class="tag">T{{ p.tier }}</span></td>
+          <td>{% if on_clock is not none %}
+            <form method="post" action="{{ url_for('draft.pick', slug=slug, draft_id=draft.draft_id) }}">
+              <input type="hidden" name="player_id" value="{{ p.player_id }}">
+              <button class="button small-btn{% if my_turn %} primary{% endif %}" type="submit">Draft</button>
+            </form>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <p class="muted small method">Proj pts = projected season points in this league's scoring. Value = points above a
+      replacement-level starter at his position (what the board is sorted by). Tiers break where the drop to the next
+      player is unusually big.{% if not draft.mock %} In a live draft, "Draft" records the pick for whoever is on the clock.{% endif %}</p>
+  </section>
+
+  {# ---------- my team + recent picks ---------- #}
+  <aside class="side">
+    <div class="panel">
+      <h2 class="panel-title">My team <span class="muted small">{{ starters }} pts from starters</span></h2>
+      <table class="lineup">
+        {% for r in lineup %}
+        <tr class="{% if r.slot == 'BN' %}bench{% endif %}{% if not r.pick %} empty{% endif %}">
+          <td class="slot">{{ "SFLX" if r.slot == "SUPERFLEX" else r.slot }}</td>
+          <td>{% if r.pick %}{{ r.pick.name }} <span class="muted small">{{ r.pick.position }} · R{{ r.pick.round }}</span>{% else %}<span class="muted">empty</span>{% endif %}</td>
+          <td class="num">{{ "%.0f"|format(r.points) if r.points is not none else "" }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+    <div class="panel">
+      <h2 class="panel-title">Recent picks</h2>
+      <ol class="log">
+        {% for p in recent %}
+        <li class="{% if p.team == me %}mine{% endif %}"><span class="muted small">#{{ p.overall }}</span>
+          {{ p.name }} <span class="muted small">{{ p.position }} · {{ draft.team_names[p.team] }}</span></li>
+        {% else %}<li class="muted">No picks yet.</li>{% endfor %}
+      </ol>
+    </div>
+  </aside>
+</div>
+
+<script>
+  // ----- board filters, search, tier breaks -----
+  const groups = { ALL: null, FLEX: ["RB", "WR", "TE"], SUPERFLEX: ["QB", "RB", "WR", "TE"] };
+  let current = "ALL";
+  const rows = [...document.querySelectorAll("#board tbody tr")];
+  const search = document.getElementById("search");
+  function render() {
+    const allowed = groups[current] === undefined ? [current] : groups[current];
+    const q = search.value.trim().toLowerCase();
+    let n = 0, lastTier = null;
+    for (const tr of rows) {
+      const visible = (!allowed || allowed.includes(tr.dataset.pos)) && (!q || tr.dataset.name.includes(q));
+      tr.hidden = !visible;
+      tr.classList.remove("tier-break");
+      if (!visible) continue;
+      tr.querySelector(".rank").textContent = ++n;
+      // one position at a time: draw a line where a new tier starts
+      if (allowed && allowed.length === 1 && lastTier !== null && tr.dataset.tier !== lastTier) tr.classList.add("tier-break");
+      lastTier = tr.dataset.tier;
+    }
+  }
+  document.querySelectorAll(".chip.pos").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll(".chip.pos").forEach(x => x.classList.toggle("on", x === b));
+    current = b.dataset.pos; render();
+  }));
+  search.addEventListener("input", render);
+  render();
+
+  // ----- recommendation (only on your turn) -----
+  const recs = document.getElementById("recs");
+  if (recs) {
+    const pickUrl = "{{ url_for('draft.pick', slug=slug, draft_id=draft.draft_id) }}";
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+    fetch(recs.dataset.url).then(r => r.json()).then(data => {
+      if (!data.recs.length) { recs.innerHTML = ""; return; }
+      recs.innerHTML = data.recs.map((r, k) => `
+        <div class="rec ${k === 0 ? "top" : ""}">
+          <div class="rec-head">
+            <span class="rec-label">${k === 0 ? "Recommended" : "Alternative"}</span>
+            <span class="rec-name">${esc(r.name)}</span> <span class="muted">${esc(r.position)}</span>
+          </div>
+          <ul class="reasons">${r.reasons.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+          ${r.player_id ? `<form method="post" action="${pickUrl}"><input type="hidden" name="player_id" value="${esc(r.player_id)}">
+            <button class="button ${k === 0 ? "primary" : ""}" type="submit">Draft ${esc(r.name)}</button></form>` : ""}
+        </div>`).join("");
+      // highlight the recommended players on the board
+      data.recs.forEach((r, k) => document.querySelector(`#board tr[data-id="${CSS.escape(r.player_id || "")}"]`)?.classList.add(k === 0 ? "rec-top" : "rec-alt"));
+    }).catch(() => { recs.innerHTML = '<p class="muted">Couldn\'t get a recommendation. Refresh to try again.</p>'; });
+  }
+</script>
+{% endblock %}
