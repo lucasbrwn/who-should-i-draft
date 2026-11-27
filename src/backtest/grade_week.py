@@ -4,8 +4,9 @@ Rules (LOCKED 2026-11-27, written and committed before any Week 11 result was lo
     which run    for each game, the LAST saved prediction run (predictions/<season>_wk<week>_<utc>/)
                  whose timestamp is before that game's kickoff (games.csv times are US Eastern).
                  A run made after kickoff is never used.
-    who          QB/RB/WR/TE who played that week (a row in nflverse weekly player stats) and had
-                 a number from the source being graded. Same convention as every backtest: players
+    who          QB/RB/WR/TE who played that week (a row in nflverse weekly player stats, or
+                 offensive snaps > 0 with no stats = 0 points) and had a number from the source.
+                 (Fixed after the first run, which wrongly dropped the snaps-but-no-stats players.) Same convention as every backtest: players
                  who sat are not scored (we report how many projected players did not play).
     actual       PPR points from our own scoring engine (src/scoring, preset standard-ppr) applied
                  to nflverse's weekly stats.
@@ -38,6 +39,7 @@ from src.scoring.engine import add_fantasy_points
 
 PREDICTIONS = Path("predictions")
 REPORTS = Path("docs/reports")
+PLAYER_WEEKS = Path("data/processed/player_weeks.parquet")
 EASTERN = timezone(timedelta(hours=-5))  # EST: every game this window is after the November DST change
 SOURCES = {"blend": "blend (product)", "proj": "ours alone", "espn_proj": "ESPN", "fp_pts": "FantasyPros"}
 
@@ -83,7 +85,13 @@ def actual_points(season: int, week: int) -> pl.DataFrame:
     stats = read_player_stats([season]).filter(pl.col("week") == week, pl.col("position").is_in(POSITIONS))
     if stats.is_empty():
         raise SystemExit(f"no player stats for {season} week {week} yet: run python -m src.ingest --seasons {season}")
-    return add_fantasy_points(stats, SCORING, "actual").select("player_id", "actual")
+    scored = add_fantasy_points(stats, SCORING, "actual").select("player_id", "actual")
+    # "played" = a stat line OR offensive snaps. nflverse has no stat row for a player who was on the
+    # field but touched nothing; that is a real 0, not a missing game (fix 2026-11-27: first run dropped them).
+    pw = pl.read_parquet(PLAYER_WEEKS).filter(pl.col("season") == season, pl.col("week") == week,
+                                              pl.col("offense_snaps") > 0)
+    zeros = pw.select("player_id").unique().join(scored, on="player_id", how="anti").with_columns(actual=pl.lit(0.0))
+    return pl.concat([scored, zeros])
 
 
 def mae_table(frame: pl.DataFrame, cols: list[str]) -> list[str]:
@@ -108,7 +116,7 @@ def grade(season: int, week: int) -> str:
            "## Which prediction run each game used (last run before kickoff)", "",
            "| game | run |", "|---|---|", *[f"| {g} | {r} |" for g, r in sorted(used.items())], "",
            f"Players graded: {graded.height} played and were projected; {every.height} have all four numbers. "
-           f"{sat.height} projected players did not play (not scored, same as the backtests).", "",
+           f"{sat.height} projected players did not play (no snaps; not scored).", "",
            "## 1. Average miss (MAE, PPR points; lower is better), same players for every source", "",
            *mae_table(every, list(SOURCES)), ""]
 
