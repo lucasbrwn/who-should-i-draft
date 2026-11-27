@@ -55,7 +55,7 @@ EVAL_SEASONS = [2022, 2023, 2024]
 LIVE_SEASON = 2026
 EXAM_SEASON = 2025
 # Inputs that describe the Week 1 opponent/game rather than the player or his team.
-GAME_SPECIFIC = ["div_game", "temp", "wind", "is_home", "team_spread", "opp_implied_total", "is_dome",
+GAME_SPECIFIC = ["div_game", "temp", "wind", "wx_temp", "wx_wind", "wx_precip", "is_home", "team_spread", "opp_implied_total", "is_dome",
                  "deep_matchup", "short_matchup"]
 # Preseason inputs for the season model (B), taken from the Week 1 feature rows.
 ROW_INPUTS = ["age", "years_exp", "player_new_team", "no_games_last_season", "win_total", "win_total_change",

@@ -25,7 +25,6 @@ from src.features.qb_rush import PBP_COLS as QB_RUSH_PBP_COLS
 from src.features.qb_redzone import PBP_COLS as QB_REDZONE_PBP_COLS
 from src.features.defense import PBP_COLS as DEFENSE_PBP_COLS
 from src.features.defense import build_defense_features, defense_plays, fantasy_over_expected_allowed
-from src.features.defense_rating import build_defense_rating_features
 from src.features.matchup import PBP_COLS as MATCHUP_PBP_COLS
 from src.features.matchup import build_matchup_features, target_depths
 from src.features.offseason import build_offseason_features, read_week1_rosters
@@ -81,12 +80,12 @@ def build_all(pw: pl.DataFrame, schedules: pl.DataFrame, pbp: pl.DataFrame) -> p
     offseason = build_offseason_features(pw, read_week1_rosters())
     decay = build_decay_features(pw)
     depth = build_depth_features(pw, read_depth(pw, schedules))
-    defense_rating = build_defense_rating_features(pw, schedules)
     # red-zone / Vegas-TD features (src/features/redzone.py) tied in their A/B on 2026-11-17 -> not used
     # QB designed-run / scramble features (src/features/qb_rush.py) tied in their A/B on 2026-11-18 -> not used
     # QB red-zone passing features (src/features/qb_redzone.py) tied (leaned better) on 2026-11-18 -> not used
     # injury-trend features (src/features/injury_trend.py) tied in their A/B on 2026-11-19 -> not used
-    return assemble(pw, [usage, team, matchup, vacated, preseason, age, routes, offseason, decay, depth, defense_rating])
+    # blended defense rating (src/features/defense_rating.py) tied in its A/B on 2026-11-27 -> not used
+    return assemble(pw, [usage, team, matchup, vacated, preseason, age, routes, offseason, decay, depth])
 
 
 def feature_columns(feats: pl.DataFrame) -> list[str]:

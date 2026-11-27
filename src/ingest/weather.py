@@ -14,6 +14,7 @@ Saved to data/raw/weather/open_meteo_games.parquet (game_id, om_temp, om_wind, o
 Open-Meteo's free API is for non-commercial use (a paid plan is needed for a commercial product).
 
     python -m src.ingest.weather                 # every season in the schedules
+    python -m src.ingest.weather --seasons 2026  # just this season (also run by python -m src.ingest)
     python -m src.ingest.weather --validate      # compare with nflverse where both exist
 """
 
@@ -113,6 +114,17 @@ def fetch(schedules: pl.DataFrame, today: date | None = None) -> pl.DataFrame:
     return pl.DataFrame(rows, schema=["game_id", "om_temp", "om_wind", "om_precip", "om_source"], orient="row")
 
 
+def ingest(seasons: list[int]) -> None:
+    """Refresh these seasons' games (archive for finished games, forecast for upcoming) and merge them into
+    the saved file. Run by python -m src.ingest, so every weekly run gets fresh forecasts."""
+    fresh = fetch(read_schedules().filter(pl.col("season").is_in(seasons)))
+    if OUT.exists():
+        fresh = pl.concat([read_weather().join(fresh.select("game_id"), on="game_id", how="anti"), fresh])
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    fresh.write_parquet(OUT)
+    print(f"Saved {fresh.height} games to {OUT}; missing: {fresh['om_temp'].null_count()} (games beyond the 16-day forecast)")
+
+
 def read_weather() -> pl.DataFrame:
     return pl.read_parquet(OUT)
 
@@ -133,14 +145,12 @@ def validate() -> str:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--validate", action="store_true")
+    ap.add_argument("--seasons", type=int, nargs="+", default=None, help="refresh only these seasons (default: all)")
     args = ap.parse_args()
     if args.validate:
         print(validate())
         return
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    w = fetch(read_schedules())
-    w.write_parquet(OUT)
-    print(f"Saved {w.height} games to {OUT}; missing: {w['om_temp'].null_count()}")
+    ingest(args.seasons or sorted(read_schedules()["season"].unique().to_list()))
 
 
 if __name__ == "__main__":

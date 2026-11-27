@@ -30,15 +30,35 @@ def test_implied_totals_split_the_game_total_by_the_spread():
     assert home["implied_total"] + away["implied_total"] == 48.0
 
 
-def test_dome_gets_neutral_weather():
-    games = team_games(pl.DataFrame([sched(1, roof="dome", temp=None, wind=None)]))
+def weather_file(tmp_path, monkeypatch, rows):
+    """Point team.py at a small Open-Meteo file: rows = [(game_id, temp, wind, precip)]."""
+    import src.features.team as team
+    path = tmp_path / "wx.parquet"
+    pl.DataFrame(rows, schema=["game_id", "om_temp", "om_wind", "om_precip"], orient="row").write_parquet(path)
+    monkeypatch.setattr(team, "WEATHER_PATH", path)
+
+
+def test_dome_gets_neutral_weather(tmp_path, monkeypatch):
+    s = pl.DataFrame([sched(1, roof="dome", temp=None, wind=None)])
+    weather_file(tmp_path, monkeypatch, [(s["game_id"][0], 20.0, 30.0, 0.5)])  # outside weather ignored indoors
+    games = team_games(s)
     assert games["is_dome"].all()
-    assert games["temp"].to_list() == [70.0, 70.0] and games["wind"].to_list() == [0.0, 0.0]
+    assert games["wx_temp"].to_list() == [70.0, 70.0] and games["wx_wind"].to_list() == [0.0, 0.0]
+    assert games["wx_precip"].to_list() == [0.0, 0.0]
 
 
-def test_outdoor_missing_weather_stays_missing():
+def test_outdoor_game_uses_open_meteo_weather(tmp_path, monkeypatch):
+    s = pl.DataFrame([sched(1, temp=None, wind=None)])                       # nflverse has nothing
+    weather_file(tmp_path, monkeypatch, [(s["game_id"][0], 28.5, 17.0, 0.2)])
+    games = team_games(s)
+    assert games["wx_temp"].to_list() == [28.5, 28.5] and games["wx_wind"].to_list() == [17.0, 17.0]
+    assert "temp" not in games.columns and "wind" not in games.columns      # nflverse weather no longer used
+
+
+def test_outdoor_game_without_weather_stays_missing(tmp_path, monkeypatch):
+    weather_file(tmp_path, monkeypatch, [("some_other_game", 50.0, 5.0, 0.0)])
     games = team_games(pl.DataFrame([sched(1, temp=None, wind=None)]))
-    assert games["temp"].null_count() == 2
+    assert games["wx_temp"].null_count() == 2
 
 
 def test_tendencies_use_only_earlier_games():

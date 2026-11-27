@@ -64,9 +64,9 @@ def team_games(schedules: pl.DataFrame) -> pl.DataFrame:
         opp_implied_total=(pl.col("total_line") - pl.col("team_spread")) / 2,
         div_game=pl.col("div_game").cast(pl.Boolean),
         is_dome=is_dome,
-        temp=pl.when(is_dome).then(DOME_TEMP).otherwise(pl.col("temp").cast(pl.Float64)),
-        wind=pl.when(is_dome).then(DOME_WIND).otherwise(pl.col("wind").cast(pl.Float64)),
-    ).drop("total_line", "roof")
+    # weather comes from Open-Meteo (wx_temp / wx_wind / wx_precip): it beat nflverse's temp / wind in the
+    # 2026-11-27 A/B (docs/reports/weather_test_2026-11-27.md) and also covers upcoming games (forecast)
+    ).drop("total_line", "roof", "temp", "wind")
 
 
 WEATHER_PATH = Path("data/raw/weather/open_meteo_games.parquet")
