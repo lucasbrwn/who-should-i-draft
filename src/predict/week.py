@@ -106,11 +106,21 @@ UNCERTAIN = ["Questionable", "Doubtful", "Out"]
 KEY_ROLE_SNAPS = 0.5   # "key player": depth-chart starter or on the field for half the snaps lately
 
 
-def predict_if_plays(model: BoostingModel, feats: pl.DataFrame, season: int, week: int) -> pl.DataFrame:
-    """player_id -> projected PPR points IF he plays, for every row of that week."""
+STAT_PREFIX = "s_"  # per-stat projections ride along as s_<nflverse stat name> (rescored per league in the app)
+
+
+def predict_if_plays(model: BoostingModel, feats: pl.DataFrame, season: int, week: int,
+                     with_stats: bool = False) -> pl.DataFrame:
+    """player_id -> projected PPR points IF he plays, for every row of that week.
+    with_stats: also return each projected stat (IF he plays) as s_<stat>, so any league's scoring
+    can be applied later (src/scoring/engine.py) without re-running the model."""
     rows = feats.filter((pl.col("season") == season) & (pl.col("week") == week)).sort("player_id")
     stats = rows.select("player_id", "position").join(model.predict(rows), on="player_id", how="left")
-    return rows.select("player_id").with_columns(proj=points(stats.drop("player_id")))
+    out = rows.select("player_id").with_columns(proj=points(stats.drop("player_id")))
+    if not with_stats:
+        return out
+    stat_cols = [c for c in stats.columns if c not in ("player_id", "position")]
+    return out.with_columns(stats.select(pl.col(c).alias(STAT_PREFIX + c) for c in stat_cols))
 
 
 def key_absences(rows: pl.DataFrame, chance: PlayChance) -> pl.DataFrame:
@@ -133,7 +143,7 @@ def project_rows(hist: pl.DataFrame, upcoming: pl.DataFrame, schedules: pl.DataF
     rows = feats.filter((pl.col("season") == season) & (pl.col("week") == week)).sort("player_id")
     out = rows.select("player_id", "player_display_name", "position", "team", "opponent_team", "game_id",
                       "depth_rank", "report_status", "practice_code").join(
-        predict_if_plays(model, feats, season, week), on="player_id")
+        predict_if_plays(model, feats, season, week, with_stats=True), on="player_id")
     if not scenarios:
         return out.with_columns(proj_with=pl.col("proj"), proj_without=pl.col("proj"), absent_chance=0.0)
     absent = key_absences(rows, chance)

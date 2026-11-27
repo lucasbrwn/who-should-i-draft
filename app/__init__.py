@@ -9,6 +9,7 @@ from pathlib import Path
 from flask import Flask, abort, flash, redirect, render_template, request, url_for
 
 from app.lines import upcoming_lines
+from src.predict.league_view import PREDICTIONS, latest_run, league_projections, run_label
 from src.scoring.config import (
     LEAGUES_DIR, PLANNED_TYPES, PRESETS, SUPPORTED_TYPES, League, LeagueConfig, Roster, Scoring,
     list_leagues, load_league, save_league, slugify,
@@ -60,7 +61,31 @@ def parse_form(form) -> tuple[LeagueConfig, list[str]]:
     return config, errors + config.validate()
 
 
-def create_app(leagues_dir: Path = LEAGUES_DIR, lines_provider=upcoming_lines) -> Flask:
+def weekly_league(choice: str | None, args, leagues_dir: Path) -> tuple[LeagueConfig, str, list[str]]:
+    """Which rules the weekly page scores with: a saved league, a preset, or custom settings typed
+    into the settings bar (sent as the same field names as the league form). Default: the first saved
+    league, else standard PPR."""
+    if choice == "custom":
+        # any field not sent keeps the standard-PPR default (lets a shared link set just a few rules)
+        defaults = form_sections(LeagueConfig.from_dict(PRESETS["standard-ppr"].to_dict()))
+        base = {i["key"]: str(i["value"]) for i in [defaults["teams"], *defaults["roster"],
+                                                   *[x for g in defaults["scoring"].values() for x in g]]}
+        sent = {k: v for k, v in args.to_dict().items() if v.strip()}
+        config, errors = parse_form({**base, "league.name": "Custom", **sent})
+        return config, "custom", errors
+    if choice and choice.startswith("preset:") and choice[7:] in PRESETS:
+        return LeagueConfig.from_dict(PRESETS[choice[7:]].to_dict()), choice, []
+    saved = list_leagues(leagues_dir)
+    if choice and (leagues_dir / f"{choice}.json").exists():
+        return load_league(leagues_dir / f"{choice}.json"), choice, []
+    if saved:
+        slug, config = next(iter(saved.items()))
+        return config, slug, []
+    return LeagueConfig.from_dict(PRESETS["standard-ppr"].to_dict()), "preset:standard-ppr", []
+
+
+def create_app(leagues_dir: Path = LEAGUES_DIR, lines_provider=upcoming_lines,
+               predictions_dir: Path = PREDICTIONS) -> Flask:
     app = Flask(__name__)
     app.secret_key = "local-dev-only"
 
@@ -81,6 +106,16 @@ def create_app(leagues_dir: Path = LEAGUES_DIR, lines_provider=upcoming_lines) -
     @app.get("/")
     def index():
         return render_template("index.html", leagues=list_leagues(leagues_dir), presets=PRESETS)
+
+    @app.get("/weekly")
+    def weekly():
+        config, choice, errors = weekly_league(request.args.get("league"), request.args, leagues_dir)
+        run = latest_run(predictions_dir)
+        rows = league_projections(run, config.scoring).to_dicts() if run else []
+        return render_template(
+            "weekly.html", config=config, choice=choice, errors=errors, rows=rows,
+            run=run_label(run) if run else None, leagues=list_leagues(leagues_dir), presets=PRESETS,
+            sections=form_sections(config), superflex=config.roster.SUPERFLEX > 0)
 
     @app.get("/leagues/new")
     def new_league():

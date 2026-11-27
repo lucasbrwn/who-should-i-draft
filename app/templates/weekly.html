@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% from "_macros.html" import number %}
+{% block title %}This week · Front Office{% endblock %}
+{% block content %}
+<h1 class="section-title">{% if run %}Week {{ run.week }} projections{% else %}This week{% endif %}</h1>
+
+{% if errors %}
+<div class="errors" role="alert">
+  <strong>Please fix the following:</strong>
+  <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<div class="settings-bar">
+  <form method="get" action="{{ url_for('weekly') }}" class="league-pick">
+    <label class="field">
+      <span class="label">Scoring for</span>
+      <select name="league" id="league-select" onchange="if (this.value !== 'custom') this.form.submit(); else document.getElementById('customize').open = true;">
+        {% if leagues %}
+        <optgroup label="Your leagues">
+          {% for slug, l in leagues.items() %}
+          <option value="{{ slug }}" {% if choice == slug %}selected{% endif %}>{{ l.league.name }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endif %}
+        <optgroup label="Presets">
+          {% for key, p in presets.items() %}
+          <option value="preset:{{ key }}" {% if choice == 'preset:' ~ key %}selected{% endif %}>{{ p.league.name }}</option>
+          {% endfor %}
+        </optgroup>
+        <option value="custom" {% if choice == 'custom' %}selected{% endif %}>Custom…</option>
+      </select>
+    </label>
+    <noscript><button class="button" type="submit">Apply</button></noscript>
+  </form>
+  <p class="muted small summary">{{ config.summary() }}</p>
+</div>
+
+<details class="customize" id="customize" {% if choice == 'custom' or errors %}open{% endif %}>
+  <summary>Customize scoring &amp; roster</summary>
+  <form method="get" action="{{ url_for('weekly') }}" class="settings" id="custom-form">
+    <input type="hidden" name="league" value="custom">
+    <input type="hidden" name="league.type" value="{{ config.league.type }}">
+    <fieldset>
+      <legend>Roster</legend>
+      <div class="grid roster">
+        {{ number(sections.teams) }}
+        {% for item in sections.roster %}{{ number(item) }}{% endfor %}
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Scoring</legend>
+      <div class="quick">
+        <span class="muted">Receptions:</span>
+        <button type="button" class="chip" data-ppr="1">PPR</button>
+        <button type="button" class="chip" data-ppr="0.5">Half-PPR</button>
+        <button type="button" class="chip" data-ppr="0">Standard</button>
+        <span class="muted">Passing TD:</span>
+        <button type="button" class="chip" data-pass-td="4">4 pts</button>
+        <button type="button" class="chip" data-pass-td="6">6 pts</button>
+      </div>
+      {% for group, items in sections.scoring.items() %}
+        <h3 class="group-title">{{ group }}</h3>
+        <div class="grid">{% for item in items %}{{ number(item) }}{% endfor %}</div>
+      {% endfor %}
+    </fieldset>
+    <div class="actions wrap">
+      <button class="button primary" type="submit">Apply</button>
+      <label class="field inline">
+        <span class="label">Save as league named</span>
+        <input type="text" name="league.name" value="{{ '' if choice == 'custom' else config.league.name }}" maxlength="60" placeholder="e.g. League 1">
+      </label>
+      <button class="button" type="submit" formmethod="post" formaction="{{ url_for('save') }}">Save as league</button>
+    </div>
+  </form>
+</details>
+
+{% if not run %}
+<div class="notice">No predictions saved yet. Run <code>python -m src.predict --season 2026 --week N</code> first.</div>
+{% else %}
+<div class="filters" role="group" aria-label="Position">
+  {% for pos in ["ALL", "QB", "RB", "WR", "TE", "FLEX"] %}
+  <button type="button" class="chip pos{% if pos == 'ALL' %} on{% endif %}" data-pos="{{ pos }}">{{ pos }}</button>
+  {% endfor %}
+  {% if superflex %}<button type="button" class="chip pos" data-pos="SUPERFLEX">SUPERFLEX</button>{% endif %}
+  <label class="check"><input type="checkbox" id="show-started"> Show games that kicked off</label>
+  <label class="check"><input type="checkbox" id="show-out"> Show ruled out</label>
+</div>
+
+<div class="table-wrap">
+<table class="proj" id="proj">
+  <thead>
+    <tr><th>#</th><th>Player</th><th>Pos</th><th>Matchup</th><th class="num">Projection</th>
+        <th class="num">Likely range</th><th class="num">Chance he plays</th><th>Status</th></tr>
+  </thead>
+  <tbody>
+  {% for r in rows %}
+    <tr data-pos="{{ r.position }}" data-out="{{ 1 if r.out else 0 }}" data-started="{{ 1 if r.started else 0 }}"
+        class="{% if r.out %}out{% elif r.started %}started{% endif %}">
+      <td class="rank"></td>
+      <td class="player">{{ r.player_display_name }}{% if r.blend_sources < 3 %} <span class="tag" title="Fewer than 3 sources had a number for him">{{ r.blend_sources }} src</span>{% endif %}</td>
+      <td>{{ r.position }}</td>
+      <td>{{ r.team }} vs {{ r.opponent_team }} <span class="muted small">{{ r.kickoff_label or "" }}</span></td>
+      <td class="num strong">{{ "%.1f"|format(r.points) if r.points is not none else "–" }}</td>
+      <td class="num">{% if r.low is not none %}{{ "%.1f"|format(r.low) }}–{{ "%.1f"|format(r.high) }}{% else %}–{% endif %}</td>
+      <td class="num">{{ "%d%%"|format(r.p_play * 100) if r.p_play is not none else "–" }}</td>
+      <td>{% if r.out %}<span class="tag bad">Out</span>{% elif r.report_status %}<span class="tag warn">{{ r.report_status }}</span>{% endif %}
+          {% if r.started and not r.out %}<span class="tag">Kicked off</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<p class="muted small method">
+  Projection = the blend of our model, ESPN and FantasyPros (each counts a third), moved to your league's scoring
+  using our model's projected stats. In a PPR league it is the blend exactly. Bonus thresholds (300+ yards, etc.)
+  are scored on the projected average. Likely range: he lands inside it about half the time.
+  Predictions from {{ run.stamp[:4] }}-{{ run.stamp[4:6] }}-{{ run.stamp[6:8] }} {{ run.stamp[9:11] }}:{{ run.stamp[11:13] }} UTC.
+</p>
+{% endif %}
+
+<script>
+  const form = document.getElementById("custom-form");
+  document.querySelectorAll("[data-ppr]").forEach(b =>
+    b.addEventListener("click", () => { form.elements["scoring.receptions"].value = b.dataset.ppr; }));
+  document.querySelectorAll("[data-pass-td]").forEach(b =>
+    b.addEventListener("click", () => { form.elements["scoring.passing_tds"].value = b.dataset.passTd; }));
+
+  const groups = { ALL: null, FLEX: ["RB", "WR", "TE"], SUPERFLEX: ["QB", "RB", "WR", "TE"] };
+  let current = "ALL";
+  const rows = [...document.querySelectorAll("#proj tbody tr")];
+  const showStarted = document.getElementById("show-started");
+  const showOut = document.getElementById("show-out");
+  function render() {
+    const allowed = groups[current] === undefined ? [current] : groups[current];
+    let n = 0;
+    for (const tr of rows) {
+      const visible = (!allowed || allowed.includes(tr.dataset.pos))
+        && (showOut?.checked || tr.dataset.out === "0")
+        && (showStarted?.checked || tr.dataset.started === "0");
+      tr.hidden = !visible;
+      tr.querySelector(".rank").textContent = visible ? ++n : "";
+    }
+  }
+  document.querySelectorAll(".chip.pos").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll(".chip.pos").forEach(x => x.classList.toggle("on", x === b));
+    current = b.dataset.pos; render();
+  }));
+  showStarted?.addEventListener("change", render);
+  showOut?.addEventListener("change", render);
+  render();
+</script>
+{% endblock %}

@@ -1,12 +1,5 @@
 {% extends "base.html" %}
-{% macro number(item) -%}
-  <label class="field">
-    <span class="label">{{ item.label }}</span>
-    <input type="number" name="{{ item.key }}" value="{{ item.value }}"
-           min="{{ item.min }}" max="{{ item.max }}" step="{{ item.step }}" required>
-    {% if item.help %}<span class="help">{{ item.help }}</span>{% endif %}
-  </label>
-{%- endmacro %}
+{% from "_macros.html" import number %}
 
 {% block title %}{{ config.league.name }} · League settings · Front Office{% endblock %}
 {% block content %}

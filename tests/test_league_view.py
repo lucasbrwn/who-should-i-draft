@@ -1,0 +1,102 @@
+"""Weekly page numbers: the blend, moved to any league's scoring (src/predict/league_view.py)."""
+
+from datetime import datetime, timezone
+
+import polars as pl
+import pytest
+
+from app import create_app
+from src.predict.league_view import latest_run, league_projections
+from src.scoring.config import PRESETS, Scoring
+
+PPR = PRESETS["standard-ppr"].scoring
+
+
+def make_run(root, stamp="20261127T120000Z", week=12):
+    """A tiny saved run: a QB, a WR who is questionable, and an RB ruled out."""
+    run = root / f"2026_wk{week}_{stamp}"
+    run.mkdir(parents=True)
+    pl.DataFrame({
+        "player_id": ["qb", "wr", "rb"], "player_display_name": ["Q B", "W R", "R B"],
+        "position": ["QB", "WR", "RB"], "team": ["AAA", "BBB", "CCC"], "opponent_team": ["BBB", "AAA", "DDD"],
+        "game_id": ["g1", "g1", "g2"], "report_status": [None, "Questionable", "Out"],
+        "p_play": [1.0, 0.5, 0.0], "proj": [20.0, 6.0, 0.0],
+        "likely_low": [15.0, 0.0, None], "likely_high": [25.0, 12.0, None],
+    }).write_csv(run / "all_players.csv")
+    pl.DataFrame({"player_id": ["qb", "wr"], "blend": [21.0, 7.0], "blend_sources": [3, 3],
+                  "espn_proj": [22.0, 8.0], "fp_pts": [21.0, 7.0]}).write_csv(run / "blend.csv")
+    zeros = {"s_passing_interceptions": [0.0] * 3, "s_rushing_yards": [0.0] * 3, "s_rushing_tds": [0.0] * 3,
+             "s_receiving_tds": [0.0] * 3, "s_fumbles_lost_total": [0.0] * 3}
+    pl.DataFrame({"player_id": ["qb", "wr", "rb"], "s_passing_yards": [250.0, 0.0, 0.0],
+                  "s_passing_tds": [2.0, 0.0, 0.0], "s_receptions": [0.0, 6.0, 3.0],
+                  "s_receiving_yards": [0.0, 70.0, 20.0], **zeros}).write_csv(run / "stats.csv")
+    pl.DataFrame({"game_id": ["g1", "g2"], "gameday": ["2026-11-29", "2026-11-26"], "gametime": ["13:00", "16:30"],
+                  "away_team": ["AAA", "CCC"], "home_team": ["BBB", "DDD"],
+                  "spread_line": [3.0, -1.0], "total_line": [44.0, 41.0]}).write_csv(run / "games.csv")
+    return run
+
+
+NOW = datetime(2026, 11, 28, tzinfo=timezone.utc)  # after g2 (Thu) kicked off, before g1 (Sun)
+
+
+def by_id(frame):
+    return {r["player_id"]: r for r in frame.to_dicts()}
+
+
+def test_ppr_league_is_exactly_the_blend(tmp_path):
+    rows = by_id(league_projections(make_run(tmp_path), PPR, now=NOW))
+    assert rows["qb"]["points"] == 21.0 and rows["wr"]["points"] == 7.0
+
+
+def test_half_ppr_takes_half_a_point_per_expected_catch(tmp_path):
+    rows = by_id(league_projections(make_run(tmp_path), Scoring(receptions=0.5), now=NOW))
+    # WR: 6 catches IF he plays x 50% chance -> 3 expected catches -> -1.5
+    assert rows["wr"]["points"] == pytest.approx(7.0 - 0.5 * 6 * 0.5)
+    assert rows["qb"]["points"] == 21.0  # no catches, no change
+
+
+def test_tenth_of_a_point_per_passing_yard(tmp_path):
+    rows = by_id(league_projections(make_run(tmp_path), Scoring(passing_yards=0.1), now=NOW))
+    assert rows["qb"]["points"] == pytest.approx(21.0 + (0.1 - 0.04) * 250)
+    assert rows["qb"]["low"] == pytest.approx(15.0 + 15.0) and rows["qb"]["high"] == pytest.approx(40.0)
+
+
+def test_ruled_out_sorted_last_and_started_games_flagged(tmp_path):
+    frame = league_projections(make_run(tmp_path), PPR, now=NOW)
+    assert frame["player_id"].to_list()[-1] == "rb"
+    rows = by_id(frame)
+    assert rows["rb"]["out"] and rows["rb"]["started"]   # Thursday game, already kicked off
+    assert not rows["qb"]["started"]                    # Sunday game
+
+
+def test_latest_run_needs_stats_file(tmp_path):
+    make_run(tmp_path, stamp="20261126T000000Z")
+    newer = make_run(tmp_path, stamp="20261127T000000Z")
+    (newer / "stats.csv").unlink()  # older-format run: can't be rescored
+    assert latest_run(tmp_path).name.endswith("20261126T000000Z")
+
+
+@pytest.fixture
+def client(tmp_path):
+    make_run(tmp_path / "predictions")
+    app = create_app(leagues_dir=tmp_path / "leagues", lines_provider=lambda: [],
+                     predictions_dir=tmp_path / "predictions")
+    (tmp_path / "leagues").mkdir()
+    app.config["TESTING"] = True
+    return app.test_client()
+
+
+def test_weekly_page_lists_players_with_league_points(client):
+    page = client.get("/weekly?league=custom&scoring.passing_yards=0.1").get_data(as_text=True)
+    assert "Week 12 projections" in page
+    assert ">36.0<" in page  # QB: 21 + 0.06 x 250
+
+
+def test_superflex_filter_only_when_league_has_the_slot(client):
+    assert 'data-pos="SUPERFLEX"' not in client.get("/weekly?league=preset:standard-ppr").get_data(as_text=True)
+    assert 'data-pos="SUPERFLEX"' in client.get("/weekly?league=custom&roster.SUPERFLEX=1").get_data(as_text=True)
+
+
+def test_weekly_page_without_predictions(tmp_path):
+    app = create_app(leagues_dir=tmp_path, lines_provider=lambda: [], predictions_dir=tmp_path / "none")
+    assert "No predictions saved yet" in app.test_client().get("/weekly").get_data(as_text=True)

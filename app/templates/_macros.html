@@ -1,0 +1,8 @@
+{% macro number(item, required=True) -%}
+  <label class="field">
+    <span class="label">{{ item.label }}</span>
+    <input type="number" name="{{ item.key }}" value="{{ item.value }}"
+           min="{{ item.min }}" max="{{ item.max }}" step="{{ item.step }}"{% if required %} required{% endif %}>
+    {% if item.help %}<span class="help">{{ item.help }}</span>{% endif %}
+  </label>
+{%- endmacro %}

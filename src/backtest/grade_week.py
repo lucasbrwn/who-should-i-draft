@@ -46,7 +46,7 @@ SOURCES = {"blend": "blend (product)", "proj": "ours alone", "espn_proj": "ESPN"
 
 def runs(season: int, week: int) -> list[tuple[datetime, Path]]:
     found = []
-    for d in PREDICTIONS.glob(f"{season}_wk{week}_*"):
+    for d in PREDICTIONS.glob(f"{season}_wk{week:02d}_*"):
         stamp = datetime.strptime(d.name.split("_")[-1], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
         if (d / "blend.csv").exists() and (d / "all_players.csv").exists():
             found.append((stamp, d))
