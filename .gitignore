@@ -16,6 +16,11 @@ data/processed/*
 !data/processed/season_projections/
 data/processed/season_projections/*
 !data/processed/season_projections/board_2026.parquet
+# the scoreboard strip's Vegas lines (small; lets a fresh clone show them; refreshed by the weekly runs)
+!data/raw/schedules/
+data/raw/schedules/*
+!data/raw/schedules/line_snapshots.parquet
+!data/raw/schedules/schedules_2026.parquet
 
 # Logs
 logs/
