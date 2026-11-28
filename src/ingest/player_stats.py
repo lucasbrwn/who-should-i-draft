@@ -13,7 +13,7 @@ import polars as pl
 
 from src.ingest.checks import check_player_stats
 
-FIRST_SEASON = 2020
+FIRST_SEASON = 2015  # 2015+ since the draft-history A/B (2026-11-28)
 RAW_DIR = Path("data/raw/player_stats")
 
 

@@ -28,6 +28,9 @@ IDS_PATH = Path("data/raw/ff_playerids.parquet")
 ADP_DIR = Path("data/reference/adp")
 ECR_PAGE = "/nfl/rankings/ppr-cheatsheets.php"
 POSITIONS = ["QB", "RB", "WR", "TE"]
+TEAMS = ["ARI", "ATL", "BAL", "BUF", "CAR", "CHI", "CIN", "CLE", "DAL", "DEN", "DET", "GB", "HOU", "IND", "JAC",
+         "JAX", "KC", "LA", "LAC", "LAR", "LV", "MIA", "MIN", "NE", "NO", "NYG", "NYJ", "PHI", "PIT", "SEA", "SF",
+         "TB", "TEN", "WAS", "WSH"]
 SUFFIX = r"\s+(jr|sr|ii|iii|iv|v)$"
 # FantasyPros name -> name on nflverse rosters (after normalize()).
 ALIASES = {
@@ -74,12 +77,15 @@ def load_ecr(season: int) -> pl.DataFrame:
 def load_adp(season: int) -> pl.DataFrame:
     """player_id, position, adp (average pick across platforms), matched by name + position."""
     raw = pl.read_csv(ADP_DIR / f"fantasypros_adp_{season}.csv", infer_schema_length=0)
-    adp = (raw.select(adp_name=pl.col("Player (Bye)").str.replace(r"\s+[A-Z]{2,3}\s+\(\d+\)$", ""),
+    # "Name TEAM (bye)", or "Name TEAM" with no bye (e.g. "Davante Adams LAR" in old files); a team list,
+    # not any capitals, so "Todd Gurley II" keeps his suffix for normalize() to handle
+    adp = (raw.select(adp_name=pl.col("Player (Bye)").str.replace(r"\s+[A-Z]{2,3}\s+\(\d+\)$", "")
+                      .str.replace(rf"\s+({'|'.join(TEAMS)})$", ""),
                       position=pl.col("POS").str.extract(r"^([A-Z]+)"), adp=pl.col("AVG").cast(pl.Float64))
            .filter(pl.col("position").is_in(POSITIONS)).with_columns(key=normalize(pl.col("adp_name"))))
     rosters = pl.read_parquet(rosters_path(season), columns=["gsis_id", "full_name", "position"]).drop_nulls()
     names = (rosters.select(player_id="gsis_id", position="position", key=normalize(pl.col("full_name")))
-             .unique(["player_id"]).filter(pl.col("key").is_unique().over("position", "key")))  # ambiguous names dropped
+             .unique(["player_id"], keep="first", maintain_order=True).filter(pl.col("key").is_unique().over("position", "key")))  # ambiguous names dropped
     return adp.join(names, on=["key", "position"], how="left").drop("key").sort("adp")
 
 

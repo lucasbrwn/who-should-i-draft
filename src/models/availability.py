@@ -41,7 +41,7 @@ POSITIONS = ["QB", "RB", "WR", "TE"]
 INJURY_CODES = {"R01", "R48", "R04", "R05"}
 OUT_STATUSES = {"Out", "Doubtful"}
 MIN_PPG, MIN_GAMES = 8.0, 4
-FIRST_SEASON = 2020
+FIRST_SEASON = 2015  # 2015+ since the draft-history A/B (2026-11-28)
 EVAL_SEASONS = [2022, 2023, 2024]  # 2025 is the final exam
 
 

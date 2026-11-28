@@ -53,6 +53,12 @@ def test_train_rows_never_include_this_week_or_the_future():
     assert kept.select("season", "week").rows() == [(2024, 5), (2025, 5), (2026, 10)]
 
 
+def test_weekly_model_still_trains_from_2020_when_older_data_exists():
+    # the data starts in 2015 for the draft board (2026-11-28); the weekly model was only tested on 2020+
+    feats = pl.DataFrame({"season": [2015, 2019, 2020, 2025], "week": [3, 3, 3, 3], "player_id": ["a"] * 4})
+    assert train_rows(feats, 2026, 1)["season"].to_list() == [2020, 2025]
+
+
 def test_scenario_blend_weights_by_chance_starters_play():
     from src.predict.week import scenario_blend
     out = pl.DataFrame({"player_id": ["walker", "johnson", "other"], "team": ["KC", "KC", "BUF"],

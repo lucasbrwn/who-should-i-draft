@@ -90,9 +90,14 @@ def apply_espn_status(rows: pl.DataFrame, espn: pl.DataFrame | None) -> tuple[pl
                             report_status=pl.lit("Out (ESPN: ") + pl.col("espn_status") + pl.lit(")"))
 
 
+WEEKLY_FIRST_SEASON = 2020  # the data now starts in 2015 for the draft board (2026-11-28 A/B); the weekly
+                            # model was never tested on the older seasons, so it keeps training from 2020
+
+
 def train_rows(feats: pl.DataFrame, season: int, week: int) -> pl.DataFrame:
-    """Every finished game before this week (2025 included since the final exam ran, 2026-11-18)."""
+    """Every finished game from 2020 up to this week (2025 included since the final exam ran, 2026-11-18)."""
     before = (pl.col("season") < season) | ((pl.col("season") == season) & (pl.col("week") < week))
+    before = before & (pl.col("season") >= WEEKLY_FIRST_SEASON)
     # sorted: boosting bins features from a row sample, so row order must be fixed for repeatable picks
     return feats.filter(before).sort("season", "week", "player_id")
 

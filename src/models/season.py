@@ -51,7 +51,7 @@ OUT_DIR = Path("data/processed/season_projections")
 REPORT_DIR = Path("docs/reports")
 POSITIONS = ["QB", "RB", "WR", "TE"]
 BOARD_STATUSES = {"ACT", "RES", "INA"}  # on the team (practice squad and cut players aren't drafted)
-FIRST_SEASON = 2021  # needs a previous season of data
+FIRST_SEASON = 2016  # needs a previous season of data (2015+ data since the 2026-11-28 A/B)
 EVAL_SEASONS = [2022, 2023, 2024]
 LIVE_SEASON = 2026
 EXAM_SEASON = 2025
@@ -184,7 +184,10 @@ def adp_inputs(seasons: list[int]) -> pl.DataFrame:
     for s in seasons:
         if not (ADP_DIR / f"fantasypros_adp_{s}.csv").exists():
             continue
-        a = load_adp(s).drop_nulls("player_id").unique("player_id", keep="first")
+        # fixed row order: tied ADPs (common in the old files) used to get a different rank every run, which
+        # moved some 2026 projections by up to 30 points between identical runs (found 2026-11-28)
+        a = (load_adp(s).drop_nulls("player_id").unique("player_id", keep="first", maintain_order=True)
+             .sort("adp", "player_id"))
         frames.append(a.select("player_id", "adp", season=pl.lit(s))
                       .with_columns(adp_pos_rank=pl.col("adp").rank("ordinal").over(a["position"])))
     schema = {"player_id": pl.String, "adp": pl.Float64, "season": pl.Int32, "adp_pos_rank": pl.Float64}
