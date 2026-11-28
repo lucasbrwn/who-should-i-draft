@@ -114,3 +114,13 @@ def test_check_finds_duplicates_and_missing_opponents():
 
 def test_clean_table_passes_checks():
     assert check_player_weeks(build([stat_row("a")], [snap_row("b")])) == []
+
+
+def test_relocated_teams_use_that_seasons_code():
+    from src.ingest.player_weeks import season_team_codes
+    stats = pl.DataFrame({"season": [2015, 2016, 2017, 2019, 2020, 2015],
+                          "team": ["LA", "LAC", "LAC", "LV", "LV", "KC"],
+                          "opponent_team": ["LV", "LA", "LV", "KC", "KC", "LAC"]})
+    out = season_team_codes(stats)
+    assert out["team"].to_list() == ["STL", "SD", "LAC", "OAK", "LV", "KC"]
+    assert out["opponent_team"].to_list() == ["OAK", "LA", "OAK", "KC", "KC", "SD"]

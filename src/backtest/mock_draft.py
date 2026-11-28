@@ -105,7 +105,7 @@ def run_draft(pool: Pool, ecr_rank: np.ndarray, config: LeagueConfig, slot: int,
 
 
 def run(reps: int, config: LeagueConfig, calibrated: bool = False, upside: bool = False,
-        seasons: list[int] | None = None) -> pl.DataFrame:
+        seasons: list[int] | None = None, drafters: list[str] | None = None) -> pl.DataFrame:
     rows = []
     for season in seasons or SEASONS:
         board = pl.read_parquet(OUT_DIR / f"board_{season}.parquet")
@@ -121,7 +121,7 @@ def run(reps: int, config: LeagueConfig, calibrated: bool = False, upside: bool 
         for slot in range(1, 13):
             for rep in range(reps):
                 seed = season * 1000 + slot * 37 + rep
-                for drafter in DRAFTERS:
+                for drafter in drafters or DRAFTERS:
                     rosters = run_draft(pool, ecr_rank, config, slot, drafter, seed)
                     scores = np.array([season_score(r, weeks, config) for r in rosters])
                     me = slot - 1
@@ -166,19 +166,20 @@ def report(res: pl.DataFrame) -> str:
              "Scored on each team's actual season (best lineup every week). Rules in src/backtest/mock_draft.py.", "",
              "| drafter | drafts | avg points | edge vs league avg [95% CI] | finishes 1st | avg rank |",
              "| --- | --- | --- | --- | --- | --- |"]
-    for dr in DRAFTERS:
+    present = [d for d in DRAFTERS if d in set(res["drafter"])]
+    for dr in present:
         r = res.filter(pl.col("drafter") == dr)
         e = bootstrap(r["edge"].to_numpy())
         lines.append(f"| {dr} | {r.height} | {r['points'].mean():.0f} | {e} | {(r['rank'] == 1).mean():.1%} | {r['rank'].mean():.2f} |")
     wide = res.pivot(on="drafter", index=["season", "slot", "rep"], values="edge")
     lines += ["", "Paired differences (same drafts):", "", "| comparison | edge difference [95% CI] |", "| --- | --- |"]
-    for a, b in [("sim", "vor"), ("sim", "adp"), ("vor", "adp")]:
+    for a, b in [(a, b) for a, b in [("sim", "vor"), ("sim", "adp"), ("vor", "adp")] if a in present and b in present]:
         lines.append(f"| {a} - {b} | {bootstrap((wide[a] - wide[b]).to_numpy())} |")
     lines += ["", "By season (edge vs league average):", "", "| season | sim | vor | adp |", "| --- | --- | --- | --- |"]
     for s in sorted(res["season"].unique().to_list()):
         w = res.filter(pl.col("season") == s).group_by("drafter").agg(pl.col("edge").mean())
         m = dict(w.rows())
-        lines.append(f"| {s} | {m['sim']:.0f} | {m['vor']:.0f} | {m['adp']:.0f} |")
+        lines.append("| " + " | ".join([str(s), *[f"{m[d]:.0f}" if d in m else "-" for d in DRAFTERS]]) + " |")
     if "positions" in res.columns:
         lines += audit(res, PRESETS["standard-ppr"])
     return "\n".join(lines) + "\n"
@@ -194,6 +195,8 @@ def main() -> None:
     ap.add_argument("--upside", type=float, default=0.0,
                     help="UPSIDE_WEIGHT for the upside-valued bench (SCRUM-94; pre-registered test value 0.5)")
     ap.add_argument("--board-dir", default=None, help="read board_{season}.parquet from here (A/B tests)")
+    ap.add_argument("--drafters", nargs="+", default=None, choices=DRAFTERS,
+                    help="run only these drafters (board A/B tests need only sim; same seeds either way)")
     args = ap.parse_args()
     if args.board_dir:
         global OUT_DIR
@@ -209,7 +212,8 @@ def main() -> None:
     if args.upside:
         import src.draft.recommender as rec
         rec.UPSIDE_WEIGHT = args.upside
-    res = run(args.reps, PRESETS["standard-ppr"], args.calibrated, upside=bool(args.upside), seasons=args.seasons)
+    res = run(args.reps, PRESETS["standard-ppr"], args.calibrated, upside=bool(args.upside), seasons=args.seasons,
+              drafters=args.drafters)
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     tag = args.tag or (f"mock_draft_{date.today()}" + ("_calibrated" if args.calibrated else "")
                        + (f"_upside{args.upside:g}" if args.upside else ""))

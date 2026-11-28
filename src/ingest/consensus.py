@@ -85,10 +85,18 @@ def load_adp(season: int) -> pl.DataFrame:
 
 def main() -> None:
     download()
-    for season in range(2021, 2027):
-        ecr, adp = load_ecr(season), load_adp(season)
-        top_e, top_a = ecr.head(200), adp.head(200)
-        print(f"{season}: ECR snapshot {ecr['ecr_date'][0]}, top-200 matched {top_e['player_id'].is_not_null().sum()}/200"
+    for season in range(2015, 2027):  # ADP from 2015 (season-model history); ECR snapshots from 2021
+        if not (ADP_DIR / f"fantasypros_adp_{season}.csv").exists():
+            print(f"{season}: no ADP file")
+            continue
+        adp = load_adp(season)
+        top_a = adp.head(200)
+        try:
+            ecr = load_ecr(season)
+            e = f"ECR snapshot {ecr['ecr_date'][0]}, top-200 matched {ecr.head(200)['player_id'].is_not_null().sum()}/200"
+        except ValueError:
+            e = "no ECR snapshot"
+        print(f"{season}: {e}"
               f" | ADP top-200 matched {top_a['player_id'].is_not_null().sum()}/200"
               f" (unmatched: {', '.join(top_a.filter(pl.col('player_id').is_null())['adp_name'].head(5))})")
 

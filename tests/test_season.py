@@ -103,3 +103,55 @@ def test_adp_inputs_rank_within_position_from_the_pre_draft_file():
     top = a.sort("adp").head(1)
     assert top["adp_pos_rank"].item() == 1          # the overall #1 pick is #1 at his position
     assert a["adp_pos_rank"].min() == 1 and a["player_id"].is_unique().all()
+
+
+def test_16_game_seasons_are_scaled_to_17_games_for_the_target_only():
+    from src.models.season import ROW_INPUTS
+    a_rows = pl.DataFrame({"player_id": ["p"], "player_display_name": ["P"], "position": ["WR"], "team": ["DET"],
+                           "season": [2019], "draft_number": [10.0], "a_ppg": [10.0], "a_exp_games": [15.0],
+                           "a_season": [150.0]}).with_columns([pl.lit(0.0).alias(c) for c in ROW_INPUTS])
+    pw = pl.DataFrame({"player_id": ["p", "p"], "season": [2018, 2019], "week": [1, 1], "fantasy_points_ppr": [16.0, 16.0]})
+    sched = pl.DataFrame({"season": [2019], "week": [1], "game_type": ["REG"], "home_qb_id": ["x"], "away_qb_id": ["y"]})
+    d = season_dataset(a_rows, pw, sched)
+    assert d["actual"].item() == pytest.approx(17.0)    # 16 * 17/16
+    assert d["ppg_last"].item() == pytest.approx(16.0)  # inputs untouched
+
+
+def anchor_rows(n_top=6, seed=0):
+    """ADP decides everything; the top few are close together, like the real first round."""
+    rng = np.random.default_rng(seed)
+    rows = []
+    for season in [2020, 2021, 2022]:
+        for pos in ["QB", "RB", "WR", "TE"]:
+            for r in range(1, 41):
+                rows.append({"position": pos, "season": season, "adp_pos_rank": float(r), "games_last": 16.0,
+                             "actual": 330 - 6 * r + rng.normal(0, 3)})
+            rows.append({"position": pos, "season": season, "adp_pos_rank": None, "games_last": 2.0, "actual": 10.0})
+    return pl.DataFrame(rows).with_columns(player_id=pl.lit("p"))
+
+
+def test_adp_anchor_never_rewards_a_worse_rank_and_handles_undrafted():
+    from src.models.season import AdpAnchor
+    df = anchor_rows()
+    a = AdpAnchor().fit(df)
+    p = a.predict(pl.DataFrame({"position": ["WR"] * 4, "adp_pos_rank": [1.0, 2.0, 30.0, None]}))
+    assert p[0] >= p[1] >= p[2]
+    assert p[3] == pytest.approx(10.0)  # undrafted: the position's undrafted average
+
+
+def test_anchored_model_keeps_the_market_order_at_the_top():
+    df = anchor_rows()
+    top = pl.DataFrame({"position": ["RB"] * 5, "adp_pos_rank": [1.0, 2.0, 3.0, 4.0, 5.0], "games_last": [16.0] * 5,
+                        "player_id": ["p"] * 5, "season": [2023] * 5})
+    pred = SeasonModel(anchor=True).fit(df).predict(top)
+    # same stats otherwise: a worse ADP rank never projects meaningfully higher (the adjustment trees can
+    # still nudge by a fraction of a point; the plain model's flip below is ~7 points)
+    assert np.all(np.diff(pred) <= 0.5)
+    plain = SeasonModel().fit(df).predict(top)
+    assert np.any(np.diff(plain) > 0)     # the plain trees do flip neighbours here: the bug being fixed
+
+
+def test_season_model_drop_leaves_the_input_out():
+    df = anchor_rows().with_columns(implied_total=pl.lit(20.0))
+    assert "implied_total" in SeasonModel().fit(df).cols
+    assert "implied_total" not in SeasonModel(drop=("implied_total",)).fit(df).cols

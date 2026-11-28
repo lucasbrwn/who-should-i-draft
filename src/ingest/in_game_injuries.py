@@ -61,6 +61,7 @@ def match_players(mentions: pl.DataFrame, rosters: pl.DataFrame) -> pl.DataFrame
     one whose name matches the abbreviation; if that's still ambiguous, leave gsis_id null."""
     roster = rosters.select(
         "season", "week", "team", "jersey_number", "gsis_id", "first_name", "last_name", "position",
+    ).with_columns(pl.col("jersey_number").cast(pl.Int32, strict=False)  # text in pre-2020 rosters
     ).drop_nulls(["jersey_number", "gsis_id"]).unique(["season", "week", "team", "jersey_number", "gsis_id"])
 
     joined = (

@@ -198,9 +198,25 @@ def read_dir(directory: Path, prefix: str, seasons: list[int]) -> pl.DataFrame:
     )
 
 
+# Relocated teams: (today's code, that season's code, last season under the old code).
+RELOCATED = [("LV", "OAK", 2019), ("LAC", "SD", 2016), ("LA", "STL", 2015)]
+
+
+def season_team_codes(stats: pl.DataFrame) -> pl.DataFrame:
+    """nflverse player stats label relocated teams with today's code (LV, LAC, LA) in every season;
+    schedules, snaps and play-by-play use that season's code (OAK, SD, STL). Use the season's code so
+    every table joins. Only matters before 2020."""
+    def fix(c: str) -> pl.Expr:
+        e = pl.col(c)
+        for now, then, last in RELOCATED:
+            e = pl.when((pl.col("season") <= last) & (pl.col(c) == now)).then(pl.lit(then)).otherwise(e)
+        return e
+    return stats.with_columns(team=fix("team"), opponent_team=fix("opponent_team"))
+
+
 def build(seasons: list[int]) -> pl.DataFrame:
     df = build_player_weeks(
-        read_player_stats(seasons), read_dir(SNAPS_DIR, "snap_counts", seasons),
+        season_team_codes(read_player_stats(seasons)), read_dir(SNAPS_DIR, "snap_counts", seasons),
         read_dir(SCHEDULES_DIR, "schedules", seasons),
         injuries=read_dir(INJURIES_DIR, "injuries", seasons),
         in_game=read_in_game_injuries(seasons),

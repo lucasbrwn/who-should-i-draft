@@ -34,6 +34,7 @@ import numpy as np
 import pandas as pd
 import polars as pl
 from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.isotonic import IsotonicRegression
 
 from src.backtest.harness import SCORING, bootstrap
 from src.features.assemble import PBP_COLS, build_all, feature_columns
@@ -206,7 +207,8 @@ def season_dataset(a_rows: pl.DataFrame, pw: pl.DataFrame, schedules: pl.DataFra
             .join(week1_starters(schedules), on=["player_id", "season"], how="left")
             .join(res.select("player_id", "season", actual="points"), on=["player_id", "season"], how="left")
             .with_columns(pl.col("games_last", "games_2ago").fill_null(0), pl.col("week1_starter").fill_null(0.0),
-                          pl.col("actual").fill_null(0.0),
+                          # target on a 17-game footing: 2020 and earlier had 16 games (no effect on 2021+ rows)
+                          pl.col("actual").fill_null(0.0) * pl.when(pl.col("season") <= 2020).then(17 / 16).otherwise(1.0),
                           naive=pl.col("ppg_last").fill_null(0) * 17)
             .pipe(lambda d: d.join(adp_inputs(d["season"].unique().to_list())
                                    .with_columns(pl.col("season").cast(d.schema["season"]), pl.col("adp_pos_rank").cast(pl.Float64)),
@@ -218,14 +220,52 @@ def b_inputs(df: pl.DataFrame) -> list[str]:
     return [c for c in df.columns if c not in skip and not c.startswith("pg_")]  # pg_*: for league scoring only
 
 
+class AdpAnchor:
+    """What a player's ADP slot usually scores: per position, ADP position rank -> actual season points
+    (isotonic: a better rank never scores less), learned from the training seasons. Players without ADP
+    get their position's average for undrafted players."""
+
+    def fit(self, train: pl.DataFrame) -> "AdpAnchor":
+        self.curves, self.undrafted = {}, {}
+        for pos in POSITIONS:
+            t = train.filter(pl.col("position") == pos)
+            has = t.filter(pl.col("adp_pos_rank").is_not_null())
+            self.curves[pos] = IsotonicRegression(increasing=False, out_of_bounds="clip").fit(
+                has["adp_pos_rank"].to_numpy().astype(float), has["actual"].to_numpy().astype(float))
+            self.undrafted[pos] = float(t.filter(pl.col("adp_pos_rank").is_null())["actual"].mean() or 0.0)
+        return self
+
+    def predict(self, df: pl.DataFrame) -> np.ndarray:
+        out = np.zeros(df.height)
+        rank, pos = df["adp_pos_rank"].to_numpy().astype(float), df["position"].to_numpy()
+        for p in POSITIONS:
+            at = pos == p
+            has, no = at & ~np.isnan(rank), at & np.isnan(rank)
+            if has.any():
+                out[has] = self.curves[p].predict(rank[has])
+            out[no] = self.undrafted[p]
+        return out
+
+
 class SeasonModel:
-    """Gradient boosting on season-level rows; position is a category."""
+    """Gradient boosting on season-level rows; position is a category.
+
+    drop     inputs left out (draft-ranking A/B, 2026-11-27)
+    anchor   start from AdpAnchor and learn the adjustments: target = actual - anchor, prediction =
+             anchor + adjustment (draft-ranking A/B, 2026-11-27)
+    """
+
+    def __init__(self, drop: tuple[str, ...] = (), anchor: bool = False):
+        self.drop, self.anchor = set(drop), anchor
 
     def fit(self, train: pl.DataFrame) -> "SeasonModel":
         # Columns with no values in training (two-seasons-ago when training on 2021 alone) are dropped.
-        self.cols = [c for c in b_inputs(train) if train[c].null_count() < train.height]
-        self.model = HistGradientBoostingRegressor(categorical_features="from_dtype", **B_PARAMS).fit(
-            self._x(train), train["actual"].to_numpy())
+        self.cols = [c for c in b_inputs(train) if train[c].null_count() < train.height and c not in self.drop]
+        y = train["actual"].to_numpy()
+        if self.anchor:
+            self.anchor_model = AdpAnchor().fit(train)
+            y = y - self.anchor_model.predict(train)
+        self.model = HistGradientBoostingRegressor(categorical_features="from_dtype", **B_PARAMS).fit(self._x(train), y)
         return self
 
     def _x(self, df: pl.DataFrame):
@@ -234,7 +274,10 @@ class SeasonModel:
         return x
 
     def predict(self, df: pl.DataFrame) -> np.ndarray:
-        return np.clip(self.model.predict(self._x(df)), 0, None)
+        pred = self.model.predict(self._x(df))
+        if self.anchor:
+            pred = pred + self.anchor_model.predict(df)
+        return np.clip(pred, 0, None)
 
 
 # ---------- evaluation + boards ----------
