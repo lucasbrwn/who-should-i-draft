@@ -182,7 +182,9 @@ def adp_inputs(seasons: list[int]) -> pl.DataFrame:
     from src.ingest.consensus import ADP_DIR, load_adp
     frames = []
     for s in seasons:
-        if not (ADP_DIR / f"fantasypros_adp_{s}.csv").exists():
+        # names are matched against that season's rosters: a fresh clone has the ADP files but no
+        # rosters until `python -m src.ingest` runs, so skip (blank ADP) rather than crash
+        if not (ADP_DIR / f"fantasypros_adp_{s}.csv").exists() or not rosters_path(s).exists():
             continue
         # fixed row order: tied ADPs (common in the old files) used to get a different rank every run, which
         # moved some 2026 projections by up to 30 points between identical runs (found 2026-11-28)

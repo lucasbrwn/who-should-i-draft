@@ -48,14 +48,20 @@ TLS = ssl.create_default_context(cafile=certifi.where())
 def _get(url: str, params: dict) -> dict:
     full = url + "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(full, headers={"User-Agent": "whoshouldidraft-weather/1.0"})
-    for attempt in range(4):
+    for attempt in range(6):
         try:
             with urllib.request.urlopen(req, timeout=60, context=TLS) as r:
                 return json.loads(r.read())
-        except Exception:  # noqa: BLE001  (rate limit / transient: back off and retry)
-            if attempt == 3:
+        except Exception as e:  # noqa: BLE001  (rate limit / transient: back off and retry)
+            if attempt == 5:
                 raise
-            time.sleep(5 * (attempt + 1))
+            # 429 = Open-Meteo's per-minute/hour limit (a full 2015+ rebuild is close to it): wait it out
+            wait = 5 * (attempt + 1)
+            if getattr(e, "code", None) == 429:
+                retry_after = (getattr(e, "headers", None) or {}).get("Retry-After")
+                wait = int(retry_after) if str(retry_after or "").isdigit() else 60 * (attempt + 1)
+                print(f"  weather service busy (429): waiting {wait}s", flush=True)
+            time.sleep(wait)
     raise RuntimeError("unreachable")
 
 

@@ -95,7 +95,8 @@ def test_preseason_rows_match_the_real_week1_rows():
     assert rows.height > both.height  # and players with no Week 1 game got rows too
 
 
-@pytest.mark.skipif(not Path("data/reference/adp/fantasypros_adp_2024.csv").exists(), reason="needs ADP files")
+@pytest.mark.skipif(not Path("data/reference/adp/fantasypros_adp_2024.csv").exists() or not rosters_path(2024).exists(),
+                    reason="needs ADP files + 2024 rosters (python -m src.ingest)")
 def test_adp_inputs_rank_within_position_from_the_pre_draft_file():
     from src.models.season import adp_inputs
     a = adp_inputs([2024])

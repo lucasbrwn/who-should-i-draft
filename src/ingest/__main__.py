@@ -1,7 +1,7 @@
 """Rebuild all data with one command: download every raw source, then build the player-week table.
 
 Usage:
-    python -m src.ingest                       # everything, 2020 through the current season
+    python -m src.ingest                       # everything, 2015 through the current season
     python -m src.ingest --seasons 2026        # just this season (e.g. a weekly refresh)
     python -m src.ingest --no-download         # rebuild processed tables from the raw files on disk
 

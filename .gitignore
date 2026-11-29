@@ -38,3 +38,6 @@ Thumbs.db
 
 # Secrets
 .env
+
+# drafts saved by the draft room (personal, like leagues)
+data/drafts/

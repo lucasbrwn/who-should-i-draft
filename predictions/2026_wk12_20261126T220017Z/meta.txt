@@ -1,0 +1,11 @@
+generated_utc: 2026-11-26T22:00:17.847094+00:00
+season: 2026
+week: 12
+model: boosting (tuned, models/boosting_params.json), git fb2e08c
+trained on: every finished game 2020-2026 before week 12 (2025 included since the final exam, v2)
+likely range: 25th-75th pct outcome, BucketRanges(LIKELY) (src/models/ranges.py), 2022-24 backtest
+calibration: per-position isotonic tier calibration fit on 2021-24 walk-forward predictions
+proj = expected points = proj_if_plays x p_play (depth rank + injury report; src/models/play_chance.py)
+players: 492 active QB/RB/WR/TE
+ESPN status: used; ruled out (OUT/IR/suspended): 13 players
+blend = mean of proj (ours), espn_proj, fp_pts (FantasyPros ECR -> pts, models/fp_rank_points.json); 436 players have all three

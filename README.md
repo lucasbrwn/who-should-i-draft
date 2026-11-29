@@ -99,6 +99,9 @@ pytest
 |---|---|
 | **Leagues** (home) | Create, edit or delete a league: teams, roster slots (including Superflex) and every scoring rule. Saved as JSON in `data/leagues/`. |
 | **This week** | Every player's projection for the week **in your league's scoring**. Pick a saved league, a preset, or **Custom…** to type in rules (e.g. 0.1 pt per passing yard), and **Save as league** to keep them. Filter by QB / RB / WR / TE / FLEX / SUPERFLEX. |
+| **Rankings** | This season's fantasy points leaders across all positions, tagged with position rank (WR1, RB1...), and where our preseason projection had each player. |
+| **My lineup** | Pick the players on your roster; it fills your starting lineup with the best projections for your league's slots and flags close calls. |
+| **Draft** | Start a draft (pick your league and slot; **Mock draft** has the other teams pick automatically), get the top 3 recommendations with reasons when you're on the clock, and see your roster and bench as you go. |
 
 The weekly number is the **blend**: our model, ESPN and FantasyPros averaged (a third each), moved to your
 scoring using our model's projected stats. In a PPR league it is the blend exactly. The page shows the newest
@@ -133,11 +136,54 @@ python -m src.scoring.validate
 
 **Line snapshots:** Vegas lines for upcoming games are appended to `data/raw/schedules/line_snapshots.parquet` with a timestamp (only when a line changes). On Windows, `scripts/register_snapshot_task.ps1` schedules this daily at 9 AM plus before the Thursday/Sunday/Monday game slots; output goes to `logs/line_snapshots.log`.
 
+## Executable (no Python needed)
+
+`FrontOffice-windows.zip`: unzip it anywhere, open the `FrontOffice` folder and double-click
+**FrontOffice.exe**. A window opens and your browser goes to http://127.0.0.1:5050; close the window to
+stop it. It includes the 2026 draft board and the newest weekly projections at the time it was built.
+
+To build it yourself (environment on, from the project folder; build on the OS you want it to run on):
+
+```bash
+python -m pip install pyinstaller
+python scripts/build_exe.py      # output: ~/FrontOffice-build/dist/ (folder + zip)
+```
+
+## Rebuild everything from scratch
+
+A fresh clone already has what the website needs (the 2026 draft board and saved weekly runs), so this is
+optional. To regenerate all data and the draft board yourself (environment on, from the project folder; the
+downloads take a while):
+
+```bash
+python -m src.ingest              # download every raw source, 2015 through this season
+python -m src.ingest.consensus    # FantasyPros rankings + ADP matching
+python -m src.ingest.win_totals   # preseason win totals
+python -m src.features            # build the model inputs
+python -m src.models.season       # season projections + the draft boards (prints the 2026 top 10)
+```
+
+A rebuild downloads the newest data, and nflverse sometimes revises past seasons (in November 2026 it
+updated the play-by-play EPA values for 2020+), so rebuilt projections can differ a little from the committed
+board (checked 2026-11-29 from a fresh clone: about 4 points per player on average). The website and the
+reports use the committed files. If the weather download says the service is busy, it waits and retries.
+
+## Checking the results
+
+```bash
+pytest                                                   # all automated tests
+python -m src.backtest.grade_week --season 2026 --week 12  # grade a finished week vs ESPN / FantasyPros
+python -m src.backtest.mock_draft --help                   # mock-draft backtest options
+```
+
+Results reports are in `docs/reports/` (the 2025 holdout exam: `final_exam_2025_weekly.md` and
+`final_exam_2025_draft.md`). The test procedure is `WhoShouldIDraft - Test Procedure.docx`.
+
 ## Layout
 
 | Path | Module |
 |---|---|
-| `src/ingest/` | M1 — data ingestion (nflverse, 2020+) |
+| `src/ingest/` | M1 — data ingestion (nflverse, 2015+; the weekly model trains on 2020+) |
 | `src/scoring/` | M2 — league config + scoring engine |
 | `src/features/` | M3 — feature engineering |
 | `src/models/` | M4 — projection models |
