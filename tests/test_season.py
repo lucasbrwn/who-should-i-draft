@@ -152,6 +152,26 @@ def test_anchored_model_keeps_the_market_order_at_the_top():
     assert np.any(np.diff(plain) > 0)     # the plain trees do flip neighbours here: the bug being fixed
 
 
+def test_team_cap_limits_how_far_team_context_moves_a_projection():
+    # team context decides everything here: a bad team (low win total) scores half as much
+    rng = np.random.default_rng(1)
+    rows = []
+    for season in [2020, 2021, 2022]:
+        for i in range(200):
+            wt = float(rng.choice([5.5, 8.5, 11.5]))
+            rows.append({"position": "RB", "season": season, "games_last": 16.0, "a_ppg": 15.0, "win_total": wt,
+                         "actual": 240.0 * (0.5 if wt == 5.5 else 1.0) + rng.normal(0, 2), "player_id": "p"})
+    df = pl.DataFrame(rows)
+    bad = df.filter(pl.col("win_total") == 5.5).head(1)
+    plain = SeasonModel().fit(df).predict(bad)[0]
+    capped_model = SeasonModel(team_cap=0.10).fit(df)
+    capped = capped_model.predict(bad)[0]
+    typical = SeasonModel().fit(df).predict(bad.with_columns(win_total=pl.lit(capped_model.typical["win_total"])))[0]
+    assert plain < 0.7 * typical                 # uncapped: the team signal cuts ~50%
+    assert capped == pytest.approx(0.9 * typical, rel=1e-6)   # capped: at most 10%
+    assert np.allclose(SeasonModel(team_cap=None).fit(df).predict(df), SeasonModel().fit(df).predict(df))
+
+
 def test_season_model_drop_leaves_the_input_out():
     df = anchor_rows().with_columns(implied_total=pl.lit(20.0))
     assert "implied_total" in SeasonModel().fit(df).cols

@@ -66,6 +66,12 @@ ROW_INPUTS = ["age", "years_exp", "player_new_team", "no_games_last_season", "wi
               # offseason departures/arrivals (SCRUM-94)
               "offseason_vacated_tgt_wr", "offseason_vacated_tgt_te", "offseason_vacated_tgt_rb",
               "offseason_vacated_tgt_total", "offseason_vacated_carry", "offseason_arrived_tgt", "offseason_arrived_carry"]
+# Inputs about the player's TEAM (not the player): the team-context A/B (2026-11-29) caps or drops these.
+TEAM_CONTEXT = ["win_total", "win_total_change", "new_head_coach", "new_starting_qb", "backup_qb_starting",
+                "implied_total", "vacated_tgt_share_wr", "vacated_tgt_share_te", "vacated_tgt_share_rb",
+                "vacated_tgt_share_total", "vacated_carry_share", "offseason_vacated_tgt_wr", "offseason_vacated_tgt_te",
+                "offseason_vacated_tgt_rb", "offseason_vacated_tgt_total", "offseason_vacated_carry",
+                "offseason_arrived_tgt", "offseason_arrived_carry"]
 # SCRUM-93 (Lucas, 2026-11-14, triggered by the locked mock-draft rule): the market's pre-draft ADP is
 # a season-model input, so the model learns where the crowd knows more (RB roles, camp news) and
 # where our stats do. Snapshot is FantasyPros' pre-Week-1 ADP (checked frozen before the season).
@@ -255,17 +261,21 @@ class AdpAnchor:
 class SeasonModel:
     """Gradient boosting on season-level rows; position is a category.
 
-    drop     inputs left out (draft-ranking A/B, 2026-11-27)
-    anchor   start from AdpAnchor and learn the adjustments: target = actual - anchor, prediction =
-             anchor + adjustment (draft-ranking A/B, 2026-11-27)
+    drop      inputs left out (draft-ranking A/B, 2026-11-27)
+    anchor    start from AdpAnchor and learn the adjustments: target = actual - anchor, prediction =
+              anchor + adjustment (draft-ranking A/B, 2026-11-27)
+    team_cap  team context (TEAM_CONTEXT inputs) may move a projection at most this share (e.g. 0.10)
+              away from the same player's projection with his team set to typical (training medians).
+              Stops several team signals stacking into a huge cut (Bijan 2026, team-context A/B 2026-11-29).
     """
 
-    def __init__(self, drop: tuple[str, ...] = (), anchor: bool = False):
-        self.drop, self.anchor = set(drop), anchor
+    def __init__(self, drop: tuple[str, ...] = (), anchor: bool = False, team_cap: float | None = None):
+        self.drop, self.anchor, self.team_cap = set(drop), anchor, team_cap
 
     def fit(self, train: pl.DataFrame) -> "SeasonModel":
         # Columns with no values in training (two-seasons-ago when training on 2021 alone) are dropped.
         self.cols = [c for c in b_inputs(train) if train[c].null_count() < train.height and c not in self.drop]
+        self.typical = {c: float(train[c].cast(pl.Float64).median()) for c in TEAM_CONTEXT if c in self.cols}
         y = train["actual"].to_numpy()
         if self.anchor:
             self.anchor_model = AdpAnchor().fit(train)
@@ -278,11 +288,18 @@ class SeasonModel:
         x["position"] = pd.Categorical(x["position"], categories=POSITIONS)
         return x
 
-    def predict(self, df: pl.DataFrame) -> np.ndarray:
+    def _raw(self, df: pl.DataFrame) -> np.ndarray:
         pred = self.model.predict(self._x(df))
         if self.anchor:
             pred = pred + self.anchor_model.predict(df)
         return np.clip(pred, 0, None)
+
+    def predict(self, df: pl.DataFrame) -> np.ndarray:
+        pred = self._raw(df)
+        if self.team_cap is not None and self.typical:
+            typical = self._raw(df.with_columns([pl.lit(v).alias(c) for c, v in self.typical.items()]))
+            pred = np.clip(pred, typical * (1 - self.team_cap), typical * (1 + self.team_cap))
+        return pred
 
 
 # ---------- evaluation + boards ----------
