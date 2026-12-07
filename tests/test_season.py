@@ -176,3 +176,26 @@ def test_season_model_drop_leaves_the_input_out():
     df = anchor_rows().with_columns(implied_total=pl.lit(20.0))
     assert "implied_total" in SeasonModel().fit(df).cols
     assert "implied_total" not in SeasonModel(drop=("implied_total",)).fit(df).cols
+
+
+def test_monotone_option_stops_more_production_lowering_a_projection():
+    # history where heavy-volume backs scored LESS next year (the pattern behind the Bijan cliff)
+    rng = np.random.default_rng(2)
+    yds = rng.uniform(30, 110, 600)
+    df = pl.DataFrame({"position": ["RB"] * 600, "rushing_yards_prev": yds, "games_last": [16.0] * 600,
+                       "actual": np.where(yds > 75, 180.0, 260.0) + rng.normal(0, 5, 600),
+                       "player_id": ["p"] * 600, "season": [2022] * 600})
+    probe = pl.DataFrame({"position": ["RB"] * 2, "rushing_yards_prev": [65.0, 90.0], "games_last": [16.0] * 2})
+    plain = SeasonModel().fit(df).predict(probe)
+    mono = SeasonModel(monotone=True).fit(df).predict(probe)
+    assert plain[1] < plain[0] - 40          # unconstrained: more yards, ~80 fewer points
+    assert mono[1] >= mono[0] - 1e-6         # constrained: more yards never projects lower
+
+
+def test_market_option_is_a_weighted_average_with_the_adp_curve():
+    from src.models.season import AdpAnchor
+    df = anchor_rows()
+    plain = SeasonModel().fit(df).predict(df)
+    curve = AdpAnchor().fit(df).predict(df)
+    half = SeasonModel(market=0.5).fit(df).predict(df)
+    assert np.allclose(half, 0.5 * plain + 0.5 * curve)

@@ -20,7 +20,8 @@ B. Season model: predicts actual season points (0 if he never played, so backups
    (last season's PPG x 17) and A x expected games.
 
 2025 was the final exam (SCRUM-66, ran 2026-11-18 via src/backtest/final_exam_draft.py). Since then
-(v2) the 2026 board trains on 2021-2025. Dev evaluation still covers 2022-2024, each from earlier seasons.
+(v2) the 2026 board trains on 2016-2025 (2021-2025 until the 2026-11-28 longer-history A/B).
+Dev evaluation still covers 2022-2024, each from earlier seasons.
 
 Usage:
     python -m src.models.season                 # build inputs, backtest 2022-2024, write boards
@@ -39,6 +40,7 @@ from sklearn.isotonic import IsotonicRegression
 from src.backtest.harness import SCORING, bootstrap
 from src.features.assemble import PBP_COLS, build_all, feature_columns
 from src.features.team import read_schedules
+from src.ingest import nextgen
 from src.ingest.in_game_injuries import rosters_path
 from src.ingest.pbp import read_pbp
 from src.models import availability
@@ -78,6 +80,18 @@ TEAM_CONTEXT = ["win_total", "win_total_change", "new_head_coach", "new_starting
 # This reverses the September "consensus is only a benchmark" rule; the claim becomes "our model adds
 # value on top of the market." USE_ADP=False reproduces the independent model.
 USE_ADP = True
+# Next Gen Stats from the previous season (src/ingest/nextgen.py): opt-in until its A/B (2026-11-29,
+# src/backtest/nextgen_test.py) gives a verdict. Off = every board is exactly as before.
+USE_NGS = False
+# "More production last season never lowers a projection, all else equal" (monotone option, market-blend A/B
+# 2026-11-29). Found by SHAP: Bijan 2026 lost ~50 pts in one step between 65 and 75 rushing yards/game, learned
+# from ~50 elite-RB seasons. Workload risk can still come through age, games missed and ADP.
+MONOTONE_UP = ["a_ppg", "games_prev", "offense_pct_prev", "target_share_prev", "air_yards_share_prev", "wopr_prev",
+               "carry_share_prev", "weighted_opportunity_prev", "targets_prev", "carries_prev", "receptions_prev",
+               "receiving_yards_prev", "rushing_yards_prev", "attempts_prev", "passing_yards_prev",
+               "total_fantasy_points_exp_prev", "total_touchdown_exp_prev", "fantasy_points_ppr_prev", "points_prev",
+               "ppg_last", "ppg_2ago", "routes_prev", "route_participation_prev", "targets_per_route_prev",
+               "yards_per_route_prev"]
 B_PARAMS = dict(learning_rate=0.05, max_iter=200, max_leaf_nodes=15, min_samples_leaf=20,
                 l2_regularization=1.0, random_state=0)
 
@@ -223,11 +237,16 @@ def season_dataset(a_rows: pl.DataFrame, pw: pl.DataFrame, schedules: pl.DataFra
                           naive=pl.col("ppg_last").fill_null(0) * 17)
             .pipe(lambda d: d.join(adp_inputs(d["season"].unique().to_list())
                                    .with_columns(pl.col("season").cast(d.schema["season"]), pl.col("adp_pos_rank").cast(pl.Float64)),
-                                   on=["player_id", "season"], how="left") if USE_ADP else d))
+                                   on=["player_id", "season"], how="left") if USE_ADP else d)
+            .pipe(lambda d: d.join(nextgen.prev_season_inputs(d["season"].unique().to_list())
+                                   .with_columns(pl.col("season").cast(d.schema["season"])),
+                                   on=["player_id", "season"], how="left")))
 
 
-def b_inputs(df: pl.DataFrame) -> list[str]:
+def b_inputs(df: pl.DataFrame, ngs: bool = USE_NGS) -> list[str]:
     skip = {"player_id", "player_display_name", "team", "season", "actual", "naive", "a_season", "a_exp_games"}
+    if not ngs:
+        skip |= set(nextgen.INPUTS)
     return [c for c in df.columns if c not in skip and not c.startswith("pg_")]  # pg_*: for league scoring only
 
 
@@ -267,20 +286,30 @@ class SeasonModel:
     team_cap  team context (TEAM_CONTEXT inputs) may move a projection at most this share (e.g. 0.10)
               away from the same player's projection with his team set to typical (training medians).
               Stops several team signals stacking into a huge cut (Bijan 2026, team-context A/B 2026-11-29).
+    ngs       also use last season's Next Gen Stats (nextgen.INPUTS; Next Gen Stats A/B 2026-11-29)
+    monotone  MONOTONE_UP inputs may only raise a projection (market-blend A/B 2026-11-29)
+    market    share of the final projection taken from AdpAnchor (what the player's ADP slot has scored in
+              training seasons), e.g. 0.5 = half model, half market (market-blend A/B 2026-11-29)
     """
 
-    def __init__(self, drop: tuple[str, ...] = (), anchor: bool = False, team_cap: float | None = None):
-        self.drop, self.anchor, self.team_cap = set(drop), anchor, team_cap
+    def __init__(self, drop: tuple[str, ...] = (), anchor: bool = False, team_cap: float | None = None,
+                 ngs: bool = USE_NGS, monotone: bool = False, market: float = 0.0):
+        self.drop, self.anchor, self.team_cap, self.ngs = set(drop), anchor, team_cap, ngs
+        self.monotone, self.market = monotone, market
 
     def fit(self, train: pl.DataFrame) -> "SeasonModel":
         # Columns with no values in training (two-seasons-ago when training on 2021 alone) are dropped.
-        self.cols = [c for c in b_inputs(train) if train[c].null_count() < train.height and c not in self.drop]
+        self.cols = [c for c in b_inputs(train, self.ngs) if train[c].null_count() < train.height and c not in self.drop]
         self.typical = {c: float(train[c].cast(pl.Float64).median()) for c in TEAM_CONTEXT if c in self.cols}
         y = train["actual"].to_numpy()
         if self.anchor:
             self.anchor_model = AdpAnchor().fit(train)
             y = y - self.anchor_model.predict(train)
-        self.model = HistGradientBoostingRegressor(categorical_features="from_dtype", **B_PARAMS).fit(self._x(train), y)
+        cst = {c: 1 for c in MONOTONE_UP if c in self.cols} if self.monotone else None
+        self.model = HistGradientBoostingRegressor(categorical_features="from_dtype", monotonic_cst=cst,
+                                                   **B_PARAMS).fit(self._x(train), y)
+        if self.market:
+            self.market_model = AdpAnchor().fit(train)
         return self
 
     def _x(self, df: pl.DataFrame):
@@ -299,6 +328,8 @@ class SeasonModel:
         if self.team_cap is not None and self.typical:
             typical = self._raw(df.with_columns([pl.lit(v).alias(c) for c, v in self.typical.items()]))
             pred = np.clip(pred, typical * (1 - self.team_cap), typical * (1 + self.team_cap))
+        if self.market:
+            pred = (1 - self.market) * pred + self.market * self.market_model.predict(df)
         return pred
 
 

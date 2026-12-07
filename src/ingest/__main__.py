@@ -12,7 +12,8 @@ import argparse
 import time
 
 from src.ingest import (
-    availability, depth_charts, ff_opportunity, in_game_injuries, pbp, player_stats, player_weeks, schedules, weather,
+    availability, depth_charts, ff_opportunity, in_game_injuries, nextgen, pbp, player_stats, player_weeks, schedules,
+    weather,
 )
 
 DOWNLOADS = [
@@ -23,6 +24,7 @@ DOWNLOADS = [
     ("weekly rosters", in_game_injuries.download_rosters),
     ("expected fantasy points", ff_opportunity.ingest),
     ("depth charts", depth_charts.ingest),
+    ("Next Gen Stats (player tracking, 2016+)", nextgen.ingest),
     ("game weather (Open-Meteo: archive + forecast)", weather.ingest),
 ]
 
